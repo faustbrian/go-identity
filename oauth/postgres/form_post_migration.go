@@ -69,14 +69,13 @@ ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode
 // same primary, before serving form_post link starts. Version and Version+1
 // are caller-selected unused positive history versions.
 //
-// Version adds the wider replacement constraint NOT VALID, skipping the scan,
-// and drops the signin-only form_post constraint, each under a bounded lock;
-// Version+1 validates existing rows under a lock that admits reads and
-// writes; Version+2 renames the validated constraint back to the canonical
-// transactions_response_mode_form_post_check, which readiness guards name,
-// under a brief bounded lock. Existing rows satisfy the wider constraint, and
-// code that predates the expansion never writes a form_post link row. No down
-// SQL.
+// Version adds the wider constraint NOT VALID beside the signin-only one,
+// skipping the scan, under a bounded lock; Version+1 validates it under a
+// lock that admits reads and writes; Version+2, the cutover, drops the
+// signin-only transactions_response_mode_form_post_check and renames the
+// wider constraint to that name in one transaction. The canonical name that
+// readiness and catalog guards require exists at every step, and form_post
+// link rows are admitted only after the cutover. No down SQL.
 type FormPostLinkMigrationSource struct {
 	Schema  string
 	Version migrations.Version
@@ -112,13 +111,15 @@ func (s FormPostLinkMigrationSource) Load(ctx context.Context) ([]migrations.Mig
 // form_post is admitted for existing-account signin and explicit linking;
 // every other RP operation stays query-only.
 const formPostLinkResponseModeAdd = `SET LOCAL lock_timeout='2s';
-ALTER TABLE @schema@.transactions ADD CONSTRAINT transactions_response_mode_form_post_link_check CHECK(response_mode='query' OR (response_mode='form_post' AND operation IN ('identity.oauth.signin-start','identity.account.link-start'))) NOT VALID;
-ALTER TABLE @schema@.transactions DROP CONSTRAINT transactions_response_mode_form_post_check;`
+ALTER TABLE @schema@.transactions ADD CONSTRAINT transactions_response_mode_form_post_link_check CHECK(response_mode='query' OR (response_mode='form_post' AND operation IN ('identity.oauth.signin-start','identity.account.link-start'))) NOT VALID;`
 
 const formPostLinkResponseModeValidate = `SET LOCAL lock_timeout='2s';
 ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode_form_post_link_check;`
 
-// The cutover restores the canonical constraint name readiness and catalog
-// guards require; RENAME CONSTRAINT changes only the catalog entry.
+// The cutover drops the signin-only canonical constraint and renames the
+// validated wider one to its name in one transaction, so the name readiness
+// and catalog guards require exists at every step; an interrupted cutover
+// leaves the signin-only constraint in place.
 const formPostLinkResponseModeCutover = `SET LOCAL lock_timeout='2s';
+ALTER TABLE @schema@.transactions DROP CONSTRAINT transactions_response_mode_form_post_check;
 ALTER TABLE @schema@.transactions RENAME CONSTRAINT transactions_response_mode_form_post_link_check TO transactions_response_mode_form_post_check;`

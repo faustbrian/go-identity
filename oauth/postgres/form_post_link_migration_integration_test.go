@@ -68,35 +68,51 @@ func TestFormPostLinkMigrationAdmitsLinkStarts(t *testing.T) {
 	if err != nil || len(expansion) != 3 {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(ctx, expansion[0].UpSQL()); err != nil {
-		t.Fatal("form_post link expansion", err)
+	canonical := func() (int, string) {
+		t.Helper()
+		var n int
+		var definition string
+		if err := db.QueryRow(ctx, `SELECT count(*),coalesce(max(pg_get_constraintdef(oid)),'') FROM pg_constraint WHERE conrelid='oauth_rp.transactions'::regclass AND conname='transactions_response_mode_form_post_check'`).Scan(&n, &definition); err != nil {
+			t.Fatal(err)
+		}
+		return n, definition
 	}
-	if err := insert("identity.account.link-start", true); err != nil {
-		t.Fatal("a form_post link row was refused after the expansion", err)
-	}
-	if err := insert("identity.oauth.signin-start", true); err != nil {
-		t.Fatal("a form_post signin row was refused after the expansion", err)
-	}
-	if err := insert("identity.account.link-start", false); err != nil {
-		t.Fatal("a query link row was refused after the expansion", err)
-	}
-	if err := insert("identity.oauth.reauthentication-start", true); !refused(err) {
-		t.Fatal("a form_post row for another operation was admitted after the expansion", err)
-	}
-	if _, err := db.Exec(ctx, expansion[1].UpSQL()); err != nil {
-		t.Fatal("validating the populated table failed", err)
+	for step, migration := range expansion[:2] {
+		if _, err := db.Exec(ctx, migration.UpSQL()); err != nil {
+			t.Fatal("form_post link expansion step", step, err)
+		}
+		// Readiness names the canonical constraint: it survives adding and
+		// validation, and links stay refused until the cutover.
+		if n, _ := canonical(); n != 1 {
+			t.Fatal("the canonical constraint is missing after step", step)
+		}
+		if err := insert("identity.account.link-start", true); !refused(err) {
+			t.Fatal("a form_post link row was admitted before the cutover, step", step, err)
+		}
+		if err := insert("identity.oauth.signin-start", true); err != nil {
+			t.Fatal("a form_post signin row was refused during the expansion", err)
+		}
 	}
 	if _, err := db.Exec(ctx, expansion[2].UpSQL()); err != nil {
-		t.Fatal("cutover to the canonical name failed", err)
+		t.Fatal("cutover failed", err)
 	}
-	// Readiness and catalog guards name transactions_response_mode_form_post_check:
-	// after the cutover it is the single validated constraint and admits links.
-	var canonical, interim int
-	var definition string
-	if err := db.QueryRow(ctx, `SELECT count(*) FILTER(WHERE conname='transactions_response_mode_form_post_check' AND convalidated),count(*) FILTER(WHERE conname='transactions_response_mode_form_post_link_check'),coalesce(max(pg_get_constraintdef(oid)) FILTER(WHERE conname='transactions_response_mode_form_post_check'),'') FROM pg_constraint WHERE conrelid='oauth_rp.transactions'::regclass`).Scan(&canonical, &interim, &definition); err != nil || canonical != 1 || interim != 0 || !strings.Contains(definition, "identity.account.link-start") {
-		t.Fatal("the canonical constraint is not the single validated wider one", canonical, interim, definition, err)
+	var interim int
+	if err := db.QueryRow(ctx, `SELECT count(*) FROM pg_constraint WHERE conrelid='oauth_rp.transactions'::regclass AND conname='transactions_response_mode_form_post_link_check'`).Scan(&interim); err != nil || interim != 0 {
+		t.Fatal("the interim constraint name survived the cutover", interim, err)
+	}
+	if n, definition := canonical(); n != 1 || !strings.Contains(definition, "identity.account.link-start") {
+		t.Fatal("the canonical constraint is not the wider one after the cutover", n, definition)
 	}
 	if err := insert("identity.account.link-start", true); err != nil {
 		t.Fatal("a form_post link row was refused after the cutover", err)
+	}
+	if err := insert("identity.oauth.signin-start", true); err != nil {
+		t.Fatal("a form_post signin row was refused after the cutover", err)
+	}
+	if err := insert("identity.account.link-start", false); err != nil {
+		t.Fatal("a query link row was refused after the cutover", err)
+	}
+	if err := insert("identity.oauth.reauthentication-start", true); !refused(err) {
+		t.Fatal("a form_post row for another operation was admitted after the cutover", err)
 	}
 }
