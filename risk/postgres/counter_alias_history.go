@@ -69,18 +69,31 @@ func (r *Repository) originalProtectedAccountCounterKeys(ctx context.Context, po
 		}
 		return nil, false, identity.UnavailableError{}
 	}
-	if policy != strconv.FormatUint(r.policy, 10) || !prepared.Equal(at) || count < 1 || count > 4 || count != len(versions) {
+	out, ok := originalCounterKeyRow(policy, prepared, count, versions, r.policy, at)
+	if !ok {
 		return invalid()
-	}
-	out := make([]uint32, len(versions))
-	for i, v := range versions {
-		if v < 1 || v > int64(^uint32(0)) || i > 0 && versions[i-1] <= v {
-			return invalid()
-		}
-		out[i] = uint32(v)
 	}
 	if _, err := r.withRetainedCounterKeys(out); err != nil {
 		return invalid()
 	}
 	return out, true, nil
+}
+
+// originalCounterKeyRow validates one scanned counter charge: its policy,
+// its original preparation time and its retained key versions, one to four
+// of them in strictly descending order. The schema constrains the same
+// shape, but these versions select rate-limit keys, so the read-back is
+// checked here on its own.
+func originalCounterKeyRow(policy string, prepared time.Time, count int, versions []int64, wantPolicy uint64, at time.Time) ([]uint32, bool) {
+	if policy != strconv.FormatUint(wantPolicy, 10) || !prepared.Equal(at) || count < 1 || count > 4 || count != len(versions) {
+		return nil, false
+	}
+	out := make([]uint32, len(versions))
+	for i, v := range versions {
+		if v < 1 || v > int64(^uint32(0)) || i > 0 && versions[i-1] <= v {
+			return nil, false
+		}
+		out[i] = uint32(v)
+	}
+	return out, true
 }
