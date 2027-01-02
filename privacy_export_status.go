@@ -72,7 +72,7 @@ func (r PrivacyExportStatusResult) Validate() error {
 		(r.ObjectState == "sealed" || r.ObjectState == "published") && r.ExpiresAt.IsZero() {
 		return invalid
 	}
-	if !r.ExpiresAt.IsZero() && (r.ExpiresAt.Location() != time.UTC || r.ExpiresAt.Year() < 1 || r.ExpiresAt.Year() > 9999 || r.ExpiresAt.Nanosecond()%1000 != 0) {
+	if !r.ExpiresAt.IsZero() && (r.ExpiresAt.Location() != time.UTC || r.ExpiresAt.UTC().Year() < 1 || r.ExpiresAt.UTC().Year() > 9999 || r.ExpiresAt.Nanosecond()%1000 != 0) {
 		return invalid
 	}
 	previous := ""

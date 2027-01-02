@@ -150,7 +150,7 @@ func NewUserStatusCommand(spec UserStatusCommand) (Command, error) {
 	}
 	if !spec.ExpiresAt.IsZero() {
 		spec.ExpiresAt = spec.ExpiresAt.UTC()
-		if spec.ExpiresAt.Year() < 1 || spec.ExpiresAt.Year() > 9999 || spec.ExpiresAt.Nanosecond()%1000 != 0 {
+		if spec.ExpiresAt.UTC().Year() < 1 || spec.ExpiresAt.UTC().Year() > 9999 || spec.ExpiresAt.Nanosecond()%1000 != 0 {
 			return Command{}, InvalidInputError{Field: "status_expiry"}
 		}
 	}

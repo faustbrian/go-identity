@@ -449,7 +449,7 @@ func CheckAccountUnlink(snapshot AccountAccessSnapshot, tenant TenantID, user Us
 				return zero, InvalidInputError{Field: "login_method"}
 			}
 		}
-		if !method.ExpiresAt.IsZero() && (method.ExpiresAt.Year() < 1 || method.ExpiresAt.Year() > 9999 || method.ExpiresAt.Nanosecond()%1000 != 0) {
+		if !method.ExpiresAt.IsZero() && (method.ExpiresAt.UTC().Year() < 1 || method.ExpiresAt.UTC().Year() > 9999 || method.ExpiresAt.Nanosecond()%1000 != 0) {
 			return zero, InvalidInputError{Field: "login_expiry"}
 		}
 		if method.Credential.Kind == CredentialProvider {

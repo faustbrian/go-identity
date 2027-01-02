@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
+- Add a source scan test that fails on any `Year()` range check not taken
+  on a UTC value, so a local-zone year bound cannot return.
+
 - **Breaking:** 30 key holders that redacted only through a pointer now
   redact by value too. Format, LogValue and the JSON and text refusals
   move to value receivers, so a copied value no longer prints or encodes

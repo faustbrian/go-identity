@@ -198,7 +198,7 @@ func portableRowValue(row PrivacyExportPortableRowV1, field string, wire json.Ra
 		}
 	case "created_at", "expires_at", "last_seen_at", "last_used_at", "verified_at":
 		at, err := time.Parse(time.RFC3339Nano, value)
-		valid = err == nil && at.Year() >= 1 && at.UTC().Format(time.RFC3339Nano) == value
+		valid = err == nil && at.UTC().Year() >= 1 && at.UTC().Format(time.RFC3339Nano) == value
 	}
 	if !valid {
 		return nil, false
