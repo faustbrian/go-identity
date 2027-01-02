@@ -354,3 +354,24 @@ func TestFormPostLinkMigrationSplitsValidationFromTheLockingStep(t *testing.T) {
 		}
 	}
 }
+
+func TestFormPostLinkReceiptMigrationIsCatalogOnlyThenValidation(t *testing.T) {
+	steps, err := (FormPostLinkReceiptMigrationSource{Schema: "identity_social", Version: 12}).Load(context.Background())
+	if err != nil || len(steps) != 2 || steps[0].Version() != migrations.Version(12) || steps[1].Version() != migrations.Version(13) {
+		t.Fatal("form_post link receipt migration", err)
+	}
+	add, validate := steps[0].UpSQL(), steps[1].UpSQL()
+	for _, want := range []string{"SET LOCAL lock_timeout='2s'", "ADD COLUMN form_post_received_at timestamptz;", "NOT VALID", "operation='identity.account.link-start'", `"identity_social".transactions`} {
+		if !strings.Contains(add, want) {
+			t.Fatalf("adding step lacks %q", want)
+		}
+	}
+	if strings.Contains(add, "DEFAULT") || strings.Contains(add, "VALIDATE") || !strings.Contains(validate, "VALIDATE CONSTRAINT transactions_form_post_received_check") || strings.Contains(validate, "ADD") {
+		t.Fatal("the receipt steps do not split a catalog-only add from validation")
+	}
+	for name, source := range map[string]FormPostLinkReceiptMigrationSource{"no version": {Schema: "identity_social"}, "bad schema": {Schema: "bad-schema", Version: 1}, "no room for the second step": {Schema: "identity_social", Version: migrations.Version(math.MaxInt64)}} {
+		if _, err := source.Load(context.Background()); err == nil {
+			t.Fatalf("%s accepted", name)
+		}
+	}
+}

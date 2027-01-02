@@ -119,4 +119,27 @@ func TestFormPostLinkMigrationAdmitsLinkStarts(t *testing.T) {
 	if err := insert("identity.oauth.reauthentication-start", true); !refused(err) {
 		t.Fatal("a form_post row for another operation was admitted after the cutover", err)
 	}
+	receipt, err := (FormPostLinkReceiptMigrationSource{Schema: "oauth_rp", Version: 106}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range receipt {
+		if _, err := db.Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("receipt migration", step.Name(), err)
+		}
+	}
+	// Only a form_post link transaction may record the callback receipt.
+	for mode, want := range map[string]bool{"form_post link": true, "form_post signin": false, "query link": false} {
+		operation, responseMode := "identity.account.link-start", "form_post"
+		if mode == "form_post signin" {
+			operation = "identity.oauth.signin-start"
+		}
+		if mode == "query link" {
+			responseMode = "query"
+		}
+		_, err := db.Exec(ctx, `UPDATE oauth_rp.transactions SET form_post_received_at=clock_timestamp() WHERE transaction_id=(SELECT transaction_id FROM oauth_rp.transactions WHERE operation=$1 AND response_mode=$2 AND form_post_received_at IS NULL LIMIT 1)`, operation, responseMode)
+		if (err == nil) != want || !want && !refused(err) {
+			t.Fatal("receipt admission wrong for", mode, err)
+		}
+	}
 }

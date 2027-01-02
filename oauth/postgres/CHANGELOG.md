@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `FormPostLinkReceiptMigrationSource`: the nullable
+  `transactions.form_post_received_at` column, which records the one
+  server-side receipt of a form_post link callback, and a constraint that
+  only a form_post link transaction may carry it. The add is catalog-only
+  and the constraint validates in a second step. Apply it after
+  `FormPostLinkMigrationSource`.
+
 - Add `FormPostLinkMigrationSource`: a forward expansion admitting the
   form_post response mode for explicit account linking
   (`identity.account.link-start`) beside existing-account signin. It adds
