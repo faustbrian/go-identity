@@ -358,3 +358,23 @@ func TestAccessTokenResultConcurrentUseAndDestroy(t *testing.T) {
 		t.Fatal("alias retirement lost")
 	}
 }
+
+func TestAccessTokenResultRefusesExpiryOutsideUTCYears(t *testing.T) {
+	c := newAccessClock()
+	west := time.FixedZone("west", -5*3600)
+	inside := time.Date(9999, 12, 31, 18, 0, 0, 0, west)
+	result, err := oauth.NewAccessTokenResult([]byte("test"), inside, accessScopes(t), identity.CommitOutcomeCommitted, c)
+	if err != nil || !result.ExpiresAt().Equal(inside) || result.ExpiresAt().Location() != time.UTC {
+		t.Fatalf("refused an expiry inside UTC year 9999: %v", err)
+	}
+	result.Destroy()
+	straddle := time.Date(9999, 12, 31, 23, 0, 0, 0, west)
+	if straddle.Year() != 9999 || straddle.UTC().Year() != 10000 {
+		t.Fatal("fixture does not straddle the UTC year")
+	}
+	_, err = oauth.NewAccessTokenResult([]byte("test"), straddle, accessScopes(t), identity.CommitOutcomeCommitted, c)
+	var invalid oauth.AccessTokenInvalidRequestError
+	if !errors.As(err, &invalid) {
+		t.Fatalf("admitted an expiry that encodes as UTC year 10000: %v", err)
+	}
+}

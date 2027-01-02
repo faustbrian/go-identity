@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `NewAccessTokenResult` refuses an expiry whose UTC year falls outside
+  1 through 9999. Such an expiry, inside year 9999 only in its own zone,
+  was accepted and held as year 10000, which the access token response
+  then failed to encode.
+
 - Proxy OIDC evidence refuses a binding whose UTC issue or expiry year
   falls outside 1 through 9999. Such a lifetime, inside year 9999 only in
   its own zone, passed validation and then failed to encode.

@@ -133,8 +133,11 @@ func NewAccessTokenResult(value []byte, expiresAt time.Time, scopes ScopeSet, co
 	}, nil
 }
 
+// accessTokenTime bounds the UTC year, because ExpiresAt is held and
+// encoded in UTC.
 func accessTokenTime(value time.Time) bool {
-	return !value.IsZero() && value.Year() >= 1 && value.Year() <= 9999
+	u := value.UTC()
+	return !value.IsZero() && u.Year() >= 1 && u.Year() <= 9999
 }
 
 // ExpiresAt returns the original exclusive provider expiry, never renewed by use.
