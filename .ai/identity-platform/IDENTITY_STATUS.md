@@ -1,14 +1,14 @@
-# W1+: 67/67 · W2: closing (OAuth redirect/form-post MFA delivery, security-key export/rename, device grants B2/B3, impersonation counter-key Reference) · W3: mutation, coverage, fuzz gates under way · workers PAUSED by weekly usage limit until 2027-01-03 17:00 EET (2027-01-02)
+# W1+: 67/67 · W2: closing (OAuth form_post account linking DEVELOP-9415, security-key export/rename, device grant B3) · W3: mutation, coverage, fuzz gates under way · workers active (2027-01-02)
 
-Overall launch-scope estimate: W2 about 97% (judgment). W3 gates met: mutation for risk/valkey and session/valkey; coverage 100% with cited exclusions for http/otp (46605d2e5, floor 100) and http/session files through durable last-login (d3f69c04b; package about 96.8%). Mutation in progress: risk/postgres batches 1-19 on main (CI run 52691068559 pending), session/postgres baseline, http/otp baseline (8 sequential shards), go-sso saml batches 3-4. Full unit-package sweep of every module pushed today is green on main. Hosted CI is throttled by account-wide runner saturation from other go-* repos.
+Overall launch-scope estimate: W2 about 98% (judgment). W3 gates met: mutation for risk/valkey and session/valkey; coverage 100% with cited exclusions for http/otp (floor 100) and identity/risk (cf5f7bd9e + 0ca0d7c7c, floor 100, 22 exclusions, none over a security refusal); http/otp mutation 153 to 13 survivors, all reviewed dispositions (7185b0814..2c735a155). In progress: identity/risk mutation baseline (about 3,550 mutants), risk/postgres NOT COVERED (205 to about 137 after e3869b112; recovery family split to passkey_rs256), session/postgres file by file, password/postgres baseline (blocked on a coverage-mode lease timing row), go-sso saml batch 4 fix, http/anonymous Required* sweep.
 
-Rulings today: a kernel readiness tightening that Reference consumes lands with its Reference fixture; a shared-module tightening runs every consumer's full unit package first; never exclude a security refusal (tenant, origin, scope, authority, replay, custody) and never justify an exclusion by one implementation of a consumer-supplied interface — test via fake or unexported seam; duplicate security re-checks are folded into the validator (one refusal path), never deleted; every exclusion reason cites the line that makes it unreachable; a possibly-committed answer says commitOutcome "unknown" and never echoes an unvalidated owner command; evidence runs must show tests actually ran; run each touched module's full unit package before push; a re-pick with conflict resolution needs a confirming range-diff verdict; the OIDC issuer admits only password sessions (optionally MFA-completed).
+Rulings (standing): a kernel readiness tightening that Reference consumes lands with its Reference fixture; a shared-module tightening runs every consumer's full unit package first; never exclude a security refusal (tenant, origin, scope, authority, replay, custody, destruction) and never justify an exclusion by one consumer-supplied implementation (test via fake or unexported seam); duplicate security re-checks are folded into one refusal path, never deleted; every exclusion reason cites the line that makes it unreachable; a survivor on a security guard is never "equivalent", so split the condition or kill it with a direct internal test; DB-repeated read-back checks become unexported pure functions with direct rows; chance-reachable race guards get a no-op seam plus a deterministic row; a possibly-committed answer says commitOutcome "unknown"; evidence runs must show tests ran; review artifacts are SHA-bound (format-patch or git show); a re-pick with conflict resolution needs a confirming range-diff verdict; timing-sensitive rows are fixed with controllable clocks, never looser assertions.
 
-Open W2 defects: DEVELOP-9363 OAuth redirect/form-post MFA delivery (popup slice on main, Reference pin in review); security-key rename slices 3-4 (export, rename owner); MFA token exchange B0/B1 and device grants (go-oauth-server baseline classification running); MFA-login OTP export series (approved, pushing); impersonation counter-key composition check and DEVELOP-9370; DEVELOP-9376 reset disconnect-after-commit (10/10 split runs clean, not reproduced); DEVELOP-9385 resolver C1-tenant refusal (part 1 approved, consumer runs). Main went red four times today and was fixed forward each time (0e42cf84e, 1c3d682d5, 3a8f7ff4e, b32a8cf94) plus a Linux-only expiry precision failure (d71c54f19).
+Decisions 2027-01-02: DEVELOP-9415 uses option A, where form_post link-start seals session ID/version/user, purpose=link, provider and tenant into state. The v1 __Secure-identity_frontchannel correlation cookie is one-use and state-bound. The bound session is DB-fenced at callback and commit, fail-closed; a forward migration widens the transactions CHECK. Device grant B3 removing the Reference MFA-profile refusal must prove partial-MFA refusal, completed-MFA approval and no single-factor fallback. Security-key privacy export: per-method Reference journeys plus one single-account union row in mfa/postgres.
 
-Landed 2026-12-30 late (main CI green on 154ebc771): bearer/authorize/break-glass UTC-year fixes 7a7a2351d/e22c5f602/98883ed2e (DEVELOP-9387/9388); http/session coverage admin_session_list, bearer_issue; DEVELOP-9385 part 1 f471ba271; MFA-login OTP export series 953e6bc3a..e4118be61 and origin-name dedupe 96bf456b6/963b993fb; OAuth popup MFA Reference 3dbbaf97b; OTP-disable Reference rows 3661c7ba4; MFA device-grant B0/B1 738647d5b/508f7f571; go-oauth-server A1 c21d13a; counter conflict outcome 3f6875b81 and digest key-set compare 154ebc771; cursor fuzz targets ed8b7195d; go-sso saml batch 3 a3a2ce1. Approved, awaiting push on resume: DEVELOP-9385 part 2 91d48ac8f, DEVELOP-9370, go-oauth-server S2 39c4706; A2 Reference 2553c9a40 needs its issuer run; counter-key Reference check needs social MFA owners.
+Landed 2027-01-02 (go-identity unless noted): http helpers RequiredCookieBearer 853c392b5 and RequiredIdempotencyKey b8e24bac9; http/otp mutation batch C 7c36cdc90 and stack 7185b0814..2c735a155; scan2 follow-up 8751f66ff; identity/risk coverage feb0be58d..cf5f7bd9e, 0ca0d7c7c; DEVELOP-9363 step 3 Reference bddf1a760 + 3ab7997af; session/postgres batch 3 rework 21ede3ebf; risk/postgres W3 batch 1 e3869b112; redactguard red-main fix 537aa6492 (post-push approved); go-oauth-server device B2 d49570b.
 
-Landed earlier 2026-12-30 (go-identity unless noted): popup MFA slice 2bf591d2f/7a0c55038/d6210954e; DEVELOP-9363 slice 1 cf292fece; trigger WHEN guards f45e53307 and search_path pin 7c37e2b87; OTP check docs 899a94238; anonymize after-deadline coverage bbf4a695f/e2c37f983; locale and durable last-login coverage c3238b28f/d3f69c04b, durable "unknown" fix ddbcc053c; DEVELOP-9379 anonymous upgrade/recovery "unknown" 6f4b106d2/53533178a; otp MFAContinuationBindings b62674443 and http/otp fold 5270e6b61; DEVELOP-9383 email OTP command echo 56753e5fc/385be482e; DEVELOP-9384 actor bound 9a07df5c3; expiry fix d71c54f19; go-sso saml batch 2 082afbb.
+Landed 2026-12-30/31: UTC-year fixes DEVELOP-9387..9391, 9417; DEVELOP-9363 popup and steps 1-2; DEVELOP-9370, 9379, 9383, 9384, 9385 closed; MFA-login OTP export series; OTP-disable Reference; device B0/B1/A2; go-oauth-server A1/S2/AMR; cursor and CI fuzz; go-sso saml batches 2-3; DEVELOP-9376 closed as not reproducible.
 
 ## Unit table
 
@@ -88,18 +88,19 @@ Recount from verified `origin/main`: identity `407b5a0b`; authentication `ea9b7d
 
 Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in decisions.log; deferred findings in deferred-findings.md.
 
-- onetap_retirement → DEVELOP-9363 Reference slice (pins oauth/postgres + http/oauth at d6210954e, popup TOTP E2E) review, then redirect/form-post delivery
-- mfa_security_key → Reference OTP-disable rows push, security-key slice 3 (privacy export), slice 4 (rename owner, composite version checks)
-- session_valkey_family → session/postgres and risk/postgres probe runs 52713407187/52691068559, CI plan 1421efd02 held
-- sso_registry → go-sso saml batch 3 review, batch 4 (idp_metadata_logout, redirect)
-- email_current_address → MFA-login series push (15630ebc7..f8c8971a9), constant-name dedupe, WithOTPDeliveryOrigins graph proof
-- password_change → DEVELOP-9376 disposition after clean control runs
-- impersonation_status → A1+A2 kernel rows, counter-key composition check, then DEVELOP-9370
-- linear_deferrals → go-oauth-server baseline integration classification, B0/B1 review, A2 Reference, device B2/B3
-- phone_signin_ref → DEVELOP-9385 part 2 (consumer runs, http/otp pin), http/otp mutation baseline
-- onetap_link_c → multi-history trigger guard batch from the rerun collection
-- ci_lint_sweep → http/session admin_session_list onward; coverage fail-open fix held for probes 52724497043/52724501137
-- journey_b → flake item closure (three 50-run long runs clean), next qualification item
+- onetap_retirement → DEVELOP-9415 (migration row queued, then link-start/callback, http/oauth dispatch, Reference, E2E), S20 stolen-handoff row
+- mfa_security_key → security-key slice 3 f9dc64f3a PG run, per-method Reference export journeys, slice 4
+- session_valkey_family → risk/postgres smaller NOT COVERED groups, then LIVED; session/postgres files; CI plan 3e53960e7 held
+- passkey_rs256 → risk/postgres RecoverParticipant family (commit-ack fault fixture, one row per authority)
+- journey_b → session/postgres active_totp_primary integration batch, mfa_recovery_regeneration_effect batch
+- sso_registry → go-sso saml batch 4 deterministic 8192 test, re-review; batch 5
+- email_current_address → graph-proof half A (reorder plus TOTP refusal step), half B
+- password_change → password/postgres mutation baseline after phone lease timing diagnosis
+- impersonation_status → identity/risk mutation baseline, CI shard, docs/CHANGELOG
+- linear_deferrals → device B3 on real pins with partial/complete MFA rows, review
+- phone_signin_ref → http/anonymous Required* sweep 5b826addc (approved) and mutation W3
+- onetap_link_c → guarded-by trigger exemption with in-assertion history check, 28 journeys, review
+- ci_lint_sweep → 8760 UTC normalisation and source-scan guard, then http/session coverage
 
 ## Ready
 
