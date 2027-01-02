@@ -2,8 +2,8 @@
 # Runs this repository's checks for every Go module in it. CI runs the same
 # script, so a local run reproduces CI apart from service containers.
 #
-#   scripts/check.sh            vet, tests, lint, vulnerability and gosec scans
-#   scripts/check.sh test       one step only: build, vet, test, lint, vuln or gosec
+#   scripts/check.sh            gofmt, vet, tests, lint, vulnerability and gosec scans
+#   scripts/check.sh test       one step only: build, fmt, vet, test, lint, vuln or gosec
 #   CHECK_MODULES="a b" scripts/check.sh
 #                               check only the named modules (CI shards them)
 #   API_BASE=<commit> scripts/check.sh api
@@ -110,7 +110,7 @@ else
   export GOWORK=off
 fi
 
-steps=("${@:-vet test lint vuln gosec}")
+steps=("${@:-fmt vet test lint vuln gosec}")
 read -r -a steps <<<"${steps[*]}"
 tags=()
 [[ -n "$TEST_TAGS" ]] && tags=(-tags="$TEST_TAGS")
@@ -124,6 +124,23 @@ for module in "${checked[@]}"; do
       build)
         echo "== $module: go build"
         (cd "$module" && go build ${tags[@]+"${tags[@]}"} ./...) ;;
+      fmt)
+        echo "== $module: gofmt -l"
+        # The module's tracked Go files, whatever their build tags, without
+        # those of a nested module, which its own shard checks.
+        pathspec=("$module/*.go")
+        [[ "$module" == . ]] && pathspec=("*.go")
+        for other in "${modules[@]}"; do
+          if [[ "$other" != "$module" && ( "$module" == . || "$other" == "$module"/* ) ]]; then
+            pathspec+=(":(exclude)$other/**")
+          fi
+        done
+        unformatted="$(git ls-files -z -- "${pathspec[@]}" | xargs -0 gofmt -l)"
+        if [[ -n "$unformatted" ]]; then
+          echo "$unformatted"
+          echo "$module: not gofmt-clean; run gofmt -w on the files above" >&2
+          exit 1
+        fi ;;
       vet)
         echo "== $module: go vet"
         (cd "$module" && go vet ${tags[@]+"${tags[@]}"} ./...) ;;
