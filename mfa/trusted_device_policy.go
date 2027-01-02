@@ -102,7 +102,7 @@ func (p TrustedDevicePolicy) Evaluate(now, originalIssuedAt time.Time, device Tr
 }
 
 func trustedDeviceTime(t time.Time) bool {
-	return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999
+	return !t.IsZero() && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999
 }
 
 // Format prevents diagnostics from disclosing stable device or subject IDs.

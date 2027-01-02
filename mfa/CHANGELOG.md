@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - The factor list refuses, as invalid owner data, a factor or device time
   whose UTC year falls outside 1 through 9999. Such a time, for example a
   device expiry of 9999-12-31T23:00-05:00, passed in its own zone and then

@@ -222,7 +222,7 @@ func validAdminMFARecoveryCapabilitySpec(s AdminMFARecoveryCapabilitySpec) bool 
 }
 
 func adminMFARecoveryCapabilitySecond(t time.Time) bool {
-	return t.Location() == time.UTC && t.Unix() > 0 && t.Nanosecond() == 0 && t.Year() >= 1 && t.Year() <= 9999
+	return t.Location() == time.UTC && t.Unix() > 0 && t.Nanosecond() == 0 && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999
 }
 
 func adminMFARecoveryCapabilityText(s string, maximum int) bool {
