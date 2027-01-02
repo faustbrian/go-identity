@@ -6,10 +6,14 @@ import (
 	"errors"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	ratelimit "github.com/faustbrian/go-rate-limit/v2"
+
 	identity "github.com/faustbrian/go-identity"
+	identityhttp "github.com/faustbrian/go-identity/http"
 	sessionhttp "github.com/faustbrian/go-identity/http/session"
 	"github.com/faustbrian/go-identity/session"
 )
@@ -197,5 +201,67 @@ func TestSelfSessionListRefusesAnUnparsableSessionCookie(t *testing.T) {
 	w := m38SelfListServe(t, f, m38SelfListHandler(t, c), r)
 	if w.Code != http.StatusBadRequest || owner.calls != 0 {
 		t.Fatal("an unparsable session cookie reached the owner", w.Code, w.Body.String(), owner.calls)
+	}
+}
+
+// unavailableShared is a strict rate backend that is always unavailable, so
+// the safe-rate limiter admits through its process-local emergency budget.
+type unavailableShared struct{}
+
+func (unavailableShared) Name() string { return "unavailable-shared" }
+func (unavailableShared) Admit(context.Context, ratelimit.Request) (ratelimit.Decision, error) {
+	return ratelimit.Decision{}, ratelimit.ErrUnavailable
+}
+func (unavailableShared) AdmitStrict(context.Context, ratelimit.Request) (ratelimit.Decision, error) {
+	return ratelimit.Decision{}, ratelimit.ErrUnavailable
+}
+
+// A limit whose retry is not a whole number of seconds advertises the next
+// whole second, never a shorter wait. The degraded emergency budget refills
+// one request every 3s, so half a second after it empties the retry is 2.5s.
+func TestSelfSessionListRoundsAFractionalRetryUp(t *testing.T) {
+	f, owner, c := m38SelfListConfig(t)
+	start := f.config.Now()
+	var now atomic.Int64
+	now.Store(start.UnixNano())
+	limiter, err := identityhttp.NewSafeRateLimiter(identityhttp.SafeRateConfig{Shared: unavailableShared{}, Namespace: "self-list-retry",
+		Now: func() time.Time { return time.Unix(0, now.Load()).UTC() }, Degraded: func(context.Context, identityhttp.SafeRateEvent) error { return nil },
+		MaximumDuration: time.Second, EmergencyMaximumKeys: 1024})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { limiter.Close() })
+	c.Rate = limiter
+	network, err := identityhttp.NewNetworkResolver(c.Network)
+	if err != nil {
+		t.Fatal(err)
+	}
+	facts, err := network.Resolve(m38SelfListRequest(f, "limit=1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for range 20 {
+		if out, err := limiter.Admit(t.Context(), facts, "identity.session.get", ""); err != nil || !out.Allowed {
+			t.Fatal("could not spend the emergency budget", err)
+		}
+	}
+	now.Add(int64(500 * time.Millisecond))
+	w := m38SelfListServe(t, f, m38SelfListHandler(t, c), m38SelfListRequest(f, "limit=1"))
+	if w.Code != http.StatusTooManyRequests || w.Header().Get("Retry-After") != "3" || owner.calls != 1 || strings.Contains(w.Body.String(), "sessions") {
+		t.Fatal("a fractional retry was not rounded up", w.Code, w.Header().Get("Retry-After"), owner.calls, w.Body.String())
+	}
+}
+
+// A request that ends between the idempotency-key check and the query parse
+// is refused as unavailable before the owner reads anything.
+func TestSelfSessionListRefusesARequestEndedBeforeItsQueryParse(t *testing.T) {
+	f, owner, c := m38SelfListConfig(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	t.Cleanup(sessionhttp.SetSelfSessionListQueryStep(cancel))
+	r := m38SelfListRequest(f, "limit=1").WithContext(ctx)
+	w := m38SelfListServe(t, f, m38SelfListHandler(t, c), r)
+	if w.Code != http.StatusServiceUnavailable || owner.calls != 0 {
+		t.Fatal("a request ended before its query parse reached the owner", w.Code, w.Body.String(), owner.calls)
 	}
 }

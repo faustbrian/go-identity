@@ -127,3 +127,12 @@ func AdminSessionListID(value string) bool { return adminSessionListID(value) }
 func UnprotectedPipeline(h http.Handler) http.Handler {
 	return h.(*protectedPipeline).pipeline
 }
+
+// SetSelfSessionListQueryStep replaces the step between the self session
+// list's idempotency-key check and its query parse and returns a function
+// restoring it. Tests that use it must not run in parallel.
+func SetSelfSessionListQueryStep(step func()) (restore func()) {
+	previous := selfSessionListQueryStep
+	selfSessionListQueryStep = step
+	return func() { selfSessionListQueryStep = previous }
+}

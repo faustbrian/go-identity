@@ -85,6 +85,10 @@ func newSelfSessionListOperation(c SelfSessionListConfig, versioned SelfSessionV
 	return op, nil
 }
 
+// selfSessionListQueryStep runs between the idempotency-key check and the
+// query parse. Tests replace it to end the request between the two.
+var selfSessionListQueryStep = func() {}
+
 type selfSessionListHandler struct {
 	network   *identityhttp.NetworkResolver
 	decoder   *identityhttp.RequestDecoder
@@ -198,6 +202,7 @@ func (h selfSessionListHandler) decode(r *http.Request) (session.ListRequest, id
 	if _, _, err := h.decoder.IdempotencyKey(r, identityhttp.HeaderForbidden); err != nil {
 		return empty, noFacts, err
 	}
+	selfSessionListQueryStep()
 	query, err := h.decoder.Query(r)
 	if err != nil {
 		return empty, noFacts, err
