@@ -38,28 +38,49 @@ var counterKeySoleAdmitters = map[string]string{
 	"composePasswordTrustedDeviceUse": "identity.mfa.trusted-device-use",
 }
 
-// counterKeyUnreadAdmitters are the functions whose Admit call takes an
-// operation the scan cannot read from source. Each is reviewed as admitting
-// no counted MFA operation and must contain no identity.mfa.* literal.
-var counterKeyUnreadAdmitters = map[string]string{
-	"organizationDeletionState.Delete":                    "organization deletion plan admission; its arguments are a request and a network, not an operation",
-	"PasswordSigninCaptchaConfiguration.composeForAction": "captcha policy admission of a password sign-in action",
-	"composePasswordSignupCaptcha":                        "captcha policy admission of the password sign-up action",
-	"localePreferenceHTTPNative.admit":                    "locale preference rate admission of identity.i18n operations",
+// counterKeyUnreadAdmitter is a reviewed function whose Admit call takes an
+// operation the scan cannot read where it is admitted. operationParam is the
+// index of the parameter that carries the operation into that Admit call, so
+// every caller's argument is read instead; -1 means no parameter does.
+type counterKeyUnreadAdmitter struct {
+	reason         string
+	operationParam int
+}
+
+// counterKeyUnreadAdmitters are reviewed as admitting no counted MFA
+// operation. Each must name no identity.mfa.* operation itself, and every
+// call to one with an operation parameter must pass a readable operation
+// outside identity.mfa.*.
+var counterKeyUnreadAdmitters = map[string]counterKeyUnreadAdmitter{
+	"organizationDeletionState.Delete":                    {"organization deletion plan admission; its arguments are a request and a network, not an operation", -1},
+	"PasswordSigninCaptchaConfiguration.composeForAction": {"captcha policy admission of a password sign-in action", 2},
+	"composePasswordSignupCaptcha":                        {"captcha policy admission of the password or username sign-up action it chooses from constants", -1},
+	"localePreferenceHTTPNative.admit":                    {"locale preference rate admission of identity.i18n operations", 3},
+}
+
+// scannedFunction is one declared function or method body the scan reads.
+type scannedFunction struct {
+	name   string
+	dir    string
+	body   ast.Node
+	params int
 }
 
 // mfaAdmitCallSites walks every non-test Go file in this directory and its
 // subdirectories and returns, per enclosing function, the identity.mfa.*
 // operations its Admit calls read. It fails closed on every form it cannot
-// read: an Admit call whose operation is not a literal or a variable ranged
-// over literals, in a function not reviewed in counterKeyUnreadAdmitters; an
-// Admit method value not called directly; and an identity.mfa.* literal in
-// an admitting function naming an operation none of its Admit calls read.
+// read: an Admit call whose operation is not a literal, a string constant of
+// the same package, or a variable ranged over those, in a function not
+// reviewed in counterKeyUnreadAdmitters; a reviewed function that names an
+// identity.mfa.* operation, or a call to one whose operation argument is
+// unreadable or in identity.mfa.*; an Admit method value not called
+// directly; and an identity.mfa.* operation named in an admitting function
+// that none of its Admit calls admits.
 func mfaAdmitCallSites(t *testing.T) map[string][]string {
 	t.Helper()
-	sites := map[string][]string{}
-	unread := map[string]bool{}
 	fset := token.NewFileSet()
+	consts := map[string]map[string]string{}
+	var functions []scannedFunction
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -77,76 +98,58 @@ func mfaAdmitCallSites(t *testing.T) map[string][]string {
 		if err != nil {
 			return err
 		}
+		dir := filepath.Dir(path)
+		dirConsts, ok := consts[dir]
+		if !ok {
+			dirConsts = map[string]string{}
+			consts[dir] = dirConsts
+		}
 		for _, decl := range file.Decls {
-			fn, ok := decl.(*ast.FuncDecl)
-			if !ok || fn.Body == nil {
-				continue
-			}
-			name := functionKey(filepath.Dir(path), fn)
-			ranged := rangedOperationLiterals(fn.Body)
-			read := map[*ast.BasicLit]bool{}
-			admits, unreadable := false, false
-			called := map[*ast.SelectorExpr]bool{}
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
+			switch decl := decl.(type) {
+			case *ast.FuncDecl:
+				if decl.Body == nil {
+					continue
 				}
-				admit, ok := call.Fun.(*ast.SelectorExpr)
-				if !ok || admit.Sel.Name != "Admit" {
-					return true
+				params := 0
+				for _, field := range decl.Type.Params.List {
+					params += max(len(field.Names), 1)
 				}
-				called[admit] = true
-				admits = true
-				found := false
-				for _, arg := range call.Args {
-					ops, lits, ok := admittedOperations(arg, ranged)
+				functions = append(functions, scannedFunction{name: functionKey(dir, decl), dir: dir, body: decl.Body, params: params})
+			case *ast.GenDecl:
+				for _, spec := range decl.Specs {
+					value, ok := spec.(*ast.ValueSpec)
 					if !ok {
 						continue
 					}
-					found = true
-					for _, lit := range lits {
-						read[lit] = true
-					}
-					for _, operation := range ops {
-						if strings.HasPrefix(operation, "identity.mfa.") {
-							sites[name] = append(sites[name], operation)
+					for k, id := range value.Names {
+						if k >= len(value.Values) {
+							continue
+						}
+						if decl.Tok != token.CONST {
+							continue
+						}
+						if op, ok := stringLiteral(unwrapConversion(value.Values[k])); ok {
+							dirConsts[id.Name] = op
 						}
 					}
 				}
-				if !found {
-					unreadable = true
-					unread[name] = true
-					if _, ok := counterKeyUnreadAdmitters[name]; !ok {
-						t.Errorf("%s: %s admits an operation the scan cannot read", fset.Position(call.Pos()), name)
-					}
-				}
-				return true
-			})
-			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				switch e := n.(type) {
-				case *ast.SelectorExpr:
-					if e.Sel.Name == "Admit" && !called[e] {
-						t.Errorf("%s: %s uses Admit as a value the scan cannot follow", fset.Position(e.Pos()), name)
-					}
-				case *ast.BasicLit:
-					op, ok := stringLiteral(e)
-					if !ok || !strings.HasPrefix(op, "identity.mfa.") {
-						return true
-					}
-					if unreadable {
-						t.Errorf("%s: %s has an unread Admit and names %s", fset.Position(e.Pos()), name, op)
-					} else if admits && !read[e] && !slices.Contains(sites[name], op) {
-						t.Errorf("%s: %s names %s outside any Admit call it reads", fset.Position(e.Pos()), name, op)
-					}
-				}
-				return true
-			})
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	arity := map[string]int{}
+	for _, f := range functions {
+		if _, ok := counterKeyUnreadAdmitters[f.name]; ok {
+			arity[f.name] = f.params
+		}
+	}
+	unread := map[string]bool{}
+	sites := map[string][]string{}
+	for _, f := range functions {
+		scanFunction(t, fset, f, consts[f.dir], arity, sites, unread)
 	}
 	for name := range counterKeyUnreadAdmitters {
 		if !unread[name] {
@@ -154,6 +157,119 @@ func mfaAdmitCallSites(t *testing.T) map[string][]string {
 		}
 	}
 	return sites
+}
+
+// scanFunction reads one function body for mfaAdmitCallSites.
+func scanFunction(t *testing.T, fset *token.FileSet, f scannedFunction, consts map[string]string, arity map[string]int, sites map[string][]string, unread map[string]bool) {
+	t.Helper()
+	ranged := rangedOperations(f.body, consts)
+	read := map[ast.Expr]bool{}
+	called := map[*ast.SelectorExpr]bool{}
+	admits, unreadable := false, false
+	exempt, isExempt := counterKeyUnreadAdmitters[f.name]
+	ast.Inspect(f.body, func(n ast.Node) bool {
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		checkUnreadAdmitterCall(t, fset, f.name, call, consts, arity)
+		admit, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || admit.Sel.Name != "Admit" {
+			return true
+		}
+		called[admit] = true
+		admits = true
+		found := false
+		for _, arg := range call.Args {
+			ops, exprs, ok := admittedOperations(arg, ranged, consts)
+			if !ok {
+				continue
+			}
+			found = true
+			for _, e := range exprs {
+				read[e] = true
+			}
+			for _, op := range ops {
+				if strings.HasPrefix(op, "identity.mfa.") {
+					sites[f.name] = append(sites[f.name], op)
+				}
+			}
+		}
+		if !found {
+			unreadable = true
+			unread[f.name] = true
+			if !isExempt {
+				t.Errorf("%s: %s admits an operation the scan cannot read", fset.Position(call.Pos()), f.name)
+			}
+		}
+		return true
+	})
+	if isExempt && exempt.operationParam >= f.params {
+		t.Errorf("%s has no parameter %d to carry its operation", f.name, exempt.operationParam)
+	}
+	ast.Inspect(f.body, func(n ast.Node) bool {
+		var op string
+		switch e := n.(type) {
+		case *ast.SelectorExpr:
+			if e.Sel.Name == "Admit" && !called[e] {
+				t.Errorf("%s: %s uses Admit as a value the scan cannot follow", fset.Position(e.Pos()), f.name)
+			}
+			return true
+		case *ast.BasicLit:
+			op, _ = stringLiteral(e)
+		case *ast.Ident:
+			op = consts[e.Name]
+		default:
+			return true
+		}
+		if !strings.HasPrefix(op, "identity.mfa.") {
+			return true
+		}
+		e := n.(ast.Expr)
+		switch {
+		case isExempt || unreadable:
+			t.Errorf("%s: %s has an unread Admit and names %s", fset.Position(e.Pos()), f.name, op)
+		case admits && !read[e] && !slices.Contains(sites[f.name], op):
+			t.Errorf("%s: %s names %s outside any Admit call it reads", fset.Position(e.Pos()), f.name, op)
+		}
+		return true
+	})
+}
+
+// checkUnreadAdmitterCall reads the operation argument of a call to a
+// reviewed unread admitter: it must be readable and outside identity.mfa.*.
+// A call matches by name, by method or plain call form, and by argument
+// count, so a same-named method of another arity or a local function value
+// is not read as one. A same-named method of equal arity on another type is
+// read as one, which can only fail, never pass, a call.
+func checkUnreadAdmitterCall(t *testing.T, fset *token.FileSet, caller string, call *ast.CallExpr, consts map[string]string, arity map[string]int) {
+	t.Helper()
+	var called string
+	method := false
+	switch fun := call.Fun.(type) {
+	case *ast.SelectorExpr:
+		called, method = fun.Sel.Name, true
+	case *ast.Ident:
+		called = fun.Name
+	default:
+		return
+	}
+	for name, exempt := range counterKeyUnreadAdmitters {
+		dot := strings.LastIndex(name, ".")
+		if exempt.operationParam < 0 || name[dot+1:] != called || (dot >= 0) != method || len(call.Args) != arity[name] {
+			continue
+		}
+		ops, _, ok := admittedOperations(call.Args[exempt.operationParam], nil, consts)
+		if !ok {
+			t.Errorf("%s: %s passes %s an operation the scan cannot read", fset.Position(call.Pos()), caller, name)
+			continue
+		}
+		for _, op := range ops {
+			if strings.HasPrefix(op, "identity.mfa.") {
+				t.Errorf("%s: %s passes %s to the reviewed non-MFA admitter %s", fset.Position(call.Pos()), caller, op, name)
+			}
+		}
+	}
 }
 
 // functionKey names a function by its subdirectory, receiver type and name.
@@ -171,16 +287,20 @@ func functionKey(dir string, fn *ast.FuncDecl) string {
 			name = id.Name + "." + name
 		}
 	}
-	if dir != "." {
-		name = filepath.ToSlash(dir) + "/" + name
-	}
-	return name
+	return qualify(dir, name)
 }
 
-// rangedOperationLiterals maps each range value variable in body that ranges
-// over a composite literal of string literals to those strings.
-func rangedOperationLiterals(body *ast.BlockStmt) map[string][]*ast.BasicLit {
-	ranged := map[string][]*ast.BasicLit{}
+func qualify(dir, name string) string {
+	if dir == "." {
+		return name
+	}
+	return filepath.ToSlash(dir) + "/" + name
+}
+
+// rangedOperations maps each range value variable in body that ranges over a
+// composite literal of readable operations to those operations' expressions.
+func rangedOperations(body ast.Node, consts map[string]string) map[string][]ast.Expr {
+	ranged := map[string][]ast.Expr{}
 	ast.Inspect(body, func(n ast.Node) bool {
 		r, ok := n.(*ast.RangeStmt)
 		if !ok {
@@ -191,46 +311,71 @@ func rangedOperationLiterals(body *ast.BlockStmt) map[string][]*ast.BasicLit {
 		if !ok || !isList {
 			return true
 		}
-		var lits []*ast.BasicLit
+		var exprs []ast.Expr
 		for _, elt := range list.Elts {
-			lit, ok := elt.(*ast.BasicLit)
-			if _, isString := stringLiteral(elt); !ok || !isString {
+			if _, ok := readableOperation(elt, consts); !ok {
 				return true
 			}
-			lits = append(lits, lit)
+			exprs = append(exprs, elt)
 		}
-		ranged[value.Name] = lits
+		ranged[value.Name] = exprs
 		return true
 	})
 	return ranged
 }
 
-// admittedOperations reads one Admit argument as operations: a string
-// literal or a variable ranged over string literals, either optionally
-// wrapped in a one-argument conversion such as risk.Action(...). It returns
-// the literal nodes it read.
-func admittedOperations(arg ast.Expr, ranged map[string][]*ast.BasicLit) ([]string, []*ast.BasicLit, bool) {
-	if conv, ok := arg.(*ast.CallExpr); ok && len(conv.Args) == 1 {
-		arg = conv.Args[0]
+// admittedOperations reads one Admit argument as operations: a readable
+// operation, or a variable ranged over readable operations. It returns the
+// expressions it read.
+func admittedOperations(arg ast.Expr, ranged map[string][]ast.Expr, consts map[string]string) ([]string, []ast.Expr, bool) {
+	inner := unwrapConversion(arg)
+	if op, ok := readableOperation(inner, consts); ok {
+		return []string{op}, []ast.Expr{inner}, true
 	}
-	var lits []*ast.BasicLit
-	if lit, ok := arg.(*ast.BasicLit); ok {
-		lits = []*ast.BasicLit{lit}
-	} else if id, ok := arg.(*ast.Ident); ok {
-		lits = ranged[id.Name]
-	}
-	if len(lits) == 0 {
+	id, ok := inner.(*ast.Ident)
+	if !ok || len(ranged[id.Name]) == 0 {
 		return nil, nil, false
 	}
-	ops := make([]string, 0, len(lits))
-	for _, lit := range lits {
-		op, ok := stringLiteral(lit)
-		if !ok {
-			return nil, nil, false
-		}
+	var ops []string
+	for _, e := range ranged[id.Name] {
+		op, _ := readableOperation(e, consts)
 		ops = append(ops, op)
 	}
-	return ops, lits, true
+	return ops, ranged[id.Name], true
+}
+
+// readableOperation reads a string literal or a string constant of the same
+// package, optionally inside a risk.Action or string conversion.
+func readableOperation(e ast.Expr, consts map[string]string) (string, bool) {
+	e = unwrapConversion(e)
+	if op, ok := stringLiteral(e); ok {
+		return op, true
+	}
+	if id, ok := e.(*ast.Ident); ok {
+		op, ok := consts[id.Name]
+		return op, ok
+	}
+	return "", false
+}
+
+// unwrapConversion removes a risk.Action(...) or string(...) conversion, the
+// only conversions operations take; any other call stays unreadable.
+func unwrapConversion(e ast.Expr) ast.Expr {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 1 {
+		return e
+	}
+	switch fun := call.Fun.(type) {
+	case *ast.Ident:
+		if fun.Name == "string" {
+			return call.Args[0]
+		}
+	case *ast.SelectorExpr:
+		if pkg, ok := fun.X.(*ast.Ident); ok && pkg.Name == "risk" && fun.Sel.Name == "Action" {
+			return call.Args[0]
+		}
+	}
+	return e
 }
 
 func stringLiteral(e ast.Expr) (string, bool) {
