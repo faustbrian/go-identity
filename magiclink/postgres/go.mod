@@ -16,7 +16,7 @@ require (
 	github.com/faustbrian/go-identity/delivery v0.0.0-20261223020525-9dd5ec3f3fc6
 	github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758
 	github.com/faustbrian/go-identity/email v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/http v0.0.0-20261015092135-af758fe32cc8
+	github.com/faustbrian/go-identity/http v0.0.0-20270102094258-60a52340b070
 	github.com/faustbrian/go-identity/http/magiclink v0.0.0-20261130101209-88494ad0eccb
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261126141413-e236c3ee150e
 	github.com/faustbrian/go-identity/magiclink v0.0.0-20261224151318-73df158c0d0a
@@ -43,7 +43,7 @@ require (
 	github.com/faustbrian/go-authorization/v5 v5.2.0 // indirect
 	github.com/faustbrian/go-circuit-breaker v1.0.1 // indirect
 	github.com/faustbrian/go-http-client/v2 v2.1.0 // indirect
-	github.com/faustbrian/go-http-middleware/v2 v2.0.2-0.20261014105810-969bbbf00668 // indirect
+	github.com/faustbrian/go-http-middleware/v2 v2.1.1 // indirect
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d // indirect
 	github.com/faustbrian/go-identity/risk/hibp v0.0.0-20261220125905-9086081bdc48 // indirect
 	github.com/faustbrian/go-json-schema/v2 v2.0.0 // indirect

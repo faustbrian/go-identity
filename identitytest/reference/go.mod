@@ -5,7 +5,7 @@ go 1.27.0
 require (
 	github.com/faustbrian/go-authorization/v3 v3.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261226023519-d5604bb749d3
-	github.com/faustbrian/go-identity/http v0.0.0-20261220051243-0e5e359a1782
+	github.com/faustbrian/go-identity/http v0.0.0-20270102094258-60a52340b070
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261213150137-541ccc9fdf83
 	github.com/faustbrian/go-identity/reference v0.0.0-20261221030537-91b850ef3873
 	github.com/faustbrian/go-identity/risk v0.0.0-20261220115733-b33d790b1bc2

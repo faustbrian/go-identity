@@ -63,8 +63,8 @@ github.com/faustbrian/go-correlation v1.1.4 h1:cAYGAZuIasisU8jZH1JvilcwpiBD+ki/D
 github.com/faustbrian/go-correlation v1.1.4/go.mod h1:56hgHguetfhbXDTxsyklWmZf9mvwxBLbxiK0UMqThtU=
 github.com/faustbrian/go-http-client/v2 v2.1.0 h1:+T/J2HpuEbejoNMA2CVa+L+KzrIlWtWCKinXmamBIKk=
 github.com/faustbrian/go-http-client/v2 v2.1.0/go.mod h1:JSy0AqXH6QLNc23ZerwmGE46JZU4NKXQQmuEjTNKAKw=
-github.com/faustbrian/go-http-middleware/v2 v2.0.2-0.20261014105810-969bbbf00668 h1:c+5eYHX5YT76x+ybxD5lwkTBfqfOfRqC3nA0wtlhrFg=
-github.com/faustbrian/go-http-middleware/v2 v2.0.2-0.20261014105810-969bbbf00668/go.mod h1:goKGI1nadKdGJafrwlIiAGFqEmawl3TZZzfIZLAGHKA=
+github.com/faustbrian/go-http-middleware/v2 v2.1.1 h1:MZJSN7WNNBaF6DUuCFhWlHzUULWDMf1v2PopF2ivr1E=
+github.com/faustbrian/go-http-middleware/v2 v2.1.1/go.mod h1:MLZRn/fUvda/joKvA9S1z7t/WUBbVHhQ+s0GvU1NzMs=
 github.com/faustbrian/go-identifier/v2 v2.1.0 h1:+xwH2LH8WorpHeSviolBca83I/nAT7HqSunHqPacVB4=
 github.com/faustbrian/go-identifier/v2 v2.1.0/go.mod h1:Js70Ed9P2OFoP6fWMgJvzPb29O+sauJo687HIMK/ApU=
 github.com/faustbrian/go-identifier/v3 v3.0.0 h1:IIBrtZvJgyUcyNtrKheSg+aza/jBGEoBYTvp67ttseo=
@@ -79,8 +79,8 @@ github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7
 github.com/faustbrian/go-identity/delivery/postgres v0.0.0-20261214020623-6dd2a7cfe758/go.mod h1:RYkG08jzyYzLkmHoTKJpJFxKB9XVMWRC+ybuOWb/r4c=
 github.com/faustbrian/go-identity/email v0.0.0-20261225215013-5c7a179770e6 h1:AQPV62EZdMcIMBz60Au01eHGToFJTUjUF9Ap0o5tRCo=
 github.com/faustbrian/go-identity/email v0.0.0-20261225215013-5c7a179770e6/go.mod h1:ADpmg6DhHNcFBR4glpYAE5goU4jA/sYno0IdDsJEmzw=
-github.com/faustbrian/go-identity/http v0.0.0-20261019082356-e97faf1a4604 h1:2OywDowc00u+BTcjkoOj2F5yyBY9zoB5IFaXr8JRVas=
-github.com/faustbrian/go-identity/http v0.0.0-20261019082356-e97faf1a4604/go.mod h1:xt1p+KJpdN9eOPkpZf/LCYQdO/eInaveL7loKPFYcw8=
+github.com/faustbrian/go-identity/http v0.0.0-20270102094258-60a52340b070 h1:sbM2ZnA929VpGcvmJGkXK2RmIvGVQYGHyU2k/D39uwk=
+github.com/faustbrian/go-identity/http v0.0.0-20270102094258-60a52340b070/go.mod h1:7UBv1kBAPgkbV5wghBlx8vWNc3hHUtSj7rIIhF8tT7E=
 github.com/faustbrian/go-identity/http/email v0.0.0-20261130095311-3747b08ccf1d h1:dCGAeibBQyLkNijR6bp6CKgIHdq/S49xU/NaN/gOkm4=
 github.com/faustbrian/go-identity/http/email v0.0.0-20261130095311-3747b08ccf1d/go.mod h1:Hi+2Q/7PlR+IVDbOqi4PsIkdhaCtPe5Q3leVaEQQmw8=
 github.com/faustbrian/go-identity/http/password v0.0.0-20261212071913-c71d8782cc7a h1:YF1AaoaQ3uQLyrkaKdkBKi3MtX1AIZqJbfQb+kUtxz0=
