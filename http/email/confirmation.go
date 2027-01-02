@@ -405,7 +405,9 @@ func newConfirmationOperation(c ConfirmationConfig, m []identityhttp.MiddlewareD
 			a.out.CommandID = s.input.request.CommandID
 			a.out.CommitOutcome = "unknown"
 			result, err := execute(r.Context(), s.input)
-			a.out.CommitOutcome = outcome(result.Outcome)
+			// An owner claim inside a receipt that fails validation, or whose
+			// recovery names another request, cannot be tied to this request:
+			// the outcome stays unknown until both checks pass.
 			if !result.valid {
 				// A native owner can deny before creating an execution receipt.
 				// That is a refusal, not an outage or evidence of rollback. Do
@@ -423,6 +425,7 @@ func newConfirmationOperation(c ConfirmationConfig, m []identityhttp.MiddlewareD
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
+			a.out.CommitOutcome = outcome(result.Outcome)
 			a.out.Recovery = &ConfirmationRecovery{TenantID: q.TenantID, UserID: q.UserID, RecordID: q.RecordID, ActorID: q.ActorID, ActorKind: q.ActorKind}
 			a.out.Replayed = result.Replayed
 			if signin != nil {

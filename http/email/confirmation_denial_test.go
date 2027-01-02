@@ -27,9 +27,11 @@ func TestNativeDenialWithoutReceiptDoesNotBecomeOutageOrRollback(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, request(body))
+			// A committed claim inside a receipt that fails validation is
+			// not trusted: it is an outage with an unknown outcome.
 			want, outcome := 403, "unknown"
 			if mode == "malformed-commit" {
-				want, outcome = 503, "committed"
+				want = 503
 			}
 			var out emailhttp.ConfirmationResponse
 			if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != want || out.CommitOutcome != outcome || out.Confirmed || out.Address != nil || out.Recovery != nil || len(w.Result().Cookies()) != 0 {

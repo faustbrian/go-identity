@@ -129,7 +129,7 @@ func TestChangeConfirmationPreservesDistinctActionAndOutcome(t *testing.T) {
 				return
 			}
 			var out emailhttp.ConfirmationResponse
-			if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Confirmed != (want == 200) || out.CommitOutcome != map[bool]string{true: "unknown", false: "committed"}[mode == "unknown"] || (out.Address != nil) != (mode == "fresh") {
+			if json.Unmarshal(w.Body.Bytes(), &out) != nil || out.Confirmed != (want == 200) || out.CommitOutcome != map[bool]string{true: "unknown", false: "committed"}[mode == "unknown" || mode == "foreign-recovery" || mode == "nonprimary-disclosure"] || (out.Address != nil) != (mode == "fresh") {
 				t.Fatal("change rewrote original outcome or disclosed nonfresh address")
 			}
 			if mode != "foreign-recovery" && mode != "nonprimary-disclosure" && out.Recovery == nil {

@@ -207,10 +207,10 @@ func TestVerificationSigninRefusesUnboundDelivery(t *testing.T) {
 				return
 			}
 			// A receipt without its browser custody is malformed, so none
-			// of it is trusted: the parent's committed outcome is reported,
-			// but no confirmation or sign-in is claimed from it.
+			// of it is trusted: the outcome is unknown and only the parent
+			// command from the request is returned for recovery.
 			out := decodeConfirmation(t, w)
-			if w.Code != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "committed" || out.Confirmed || out.Signin != nil || out.Address != nil || out.Recovery != nil || len(w.Result().Cookies()) != 0 || w.Result().Header.Get("X-CSRF-Token") != "" {
+			if w.Code != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "unknown" || out.CommandID != f.service.last.Confirmation.CommandID || out.CommandID == "" || out.Confirmed || out.Signin != nil || out.Address != nil || out.Recovery != nil || len(w.Result().Cookies()) != 0 || w.Result().Header.Get("X-CSRF-Token") != "" {
 				t.Fatalf("a malformed receipt was trusted: %d %s", w.Code, w.Body.String())
 			}
 		})

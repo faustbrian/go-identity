@@ -189,7 +189,10 @@ func TestConfirmationConservesOutcomesAndDisclosure(t *testing.T) {
 			if mode == "fresh" {
 				want = 200
 			}
-			if mode == "unknown" || mode == "panic" {
+			// A receipt that fails validation (replay-payload) or whose
+			// recovery names another user (foreign-scope) cannot be tied to
+			// this request, so its committed claim is reported as unknown.
+			if mode == "unknown" || mode == "panic" || mode == "replay-payload" || mode == "foreign-scope" {
 				observed = "unknown"
 			}
 			if mode == "in-progress" || mode == "native-pending" || mode == "pending-cancel" || mode == "pending-untrusted-error" {
