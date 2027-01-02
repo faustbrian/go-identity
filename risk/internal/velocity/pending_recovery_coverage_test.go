@@ -34,8 +34,8 @@ func TestPendingRecoveryRefusesIncompleteBinding(t *testing.T) {
 }
 
 // A mutation whose caller is cancelled once the original result is retained
-// keeps that committed result and still reports the cancellation from the
-// final current-custody check.
+// keeps that committed result and reports the cancellation, which the check
+// right after retention catches.
 func TestStoreReportsCancellationAfterRetention(t *testing.T) {
 	f, s := newFixture(t, "committed", false)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -45,5 +45,18 @@ func TestStoreReportsCancellationAfterRetention(t *testing.T) {
 	outcome, _, declarationErr := result.Declaration(f.command)
 	if !errors.Is(err, context.Canceled) || declarationErr != nil || outcome != risk.CounterCommitted || f.writes != 1 {
 		t.Fatal("cancellation after retention lost the committed result or the cause", err, declarationErr)
+	}
+}
+
+// A mutation whose caller is cancelled once its attempt is recorded reports
+// the cancellation from the current-custody check and never invokes native.
+func TestStoreReportsCancellationBeforeCurrentCustody(t *testing.T) {
+	f, s := newFixture(t, "committed", false)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	f.cancelOnRecord = cancel
+	result, err := s.Mutate(ctx, f.command)
+	if !errors.Is(err, context.Canceled) || result != (risk.CounterResult{}) || f.writes != 0 {
+		t.Fatal("cancellation before current custody invoked native or lost the cause", err, f.writes)
 	}
 }

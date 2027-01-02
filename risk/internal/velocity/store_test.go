@@ -29,6 +29,9 @@ type fixture struct {
 	// cancel, when set, cancels the caller's context once the original
 	// result is retained.
 	cancel context.CancelFunc
+	// cancelOnRecord, when set, cancels the caller's context once the attempt
+	// is recorded, before current custody is checked.
+	cancelOnRecord context.CancelFunc
 }
 
 type unusedStore struct{}
@@ -91,6 +94,9 @@ func newFixture(t *testing.T, mode string, read bool) (*fixture, Store) {
 			return Attempt{}, risk.ErrVelocityRecoveryUnavailable
 		}
 		f.pending = true
+		if f.cancelOnRecord != nil {
+			f.cancelOnRecord()
+		}
 		if mode == "attempt_lost_ack" {
 			return Attempt{}, risk.ErrVelocityRecoveryUnavailable
 		}
