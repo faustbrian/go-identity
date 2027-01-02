@@ -21,6 +21,20 @@ func TestRegistrationHandlersRefuseEveryInvalidConfiguration(t *testing.T) {
 		}
 	}
 	zeroKey := session.CSRFKey{}
+	// Seventeen distinct nonzero versions fail only the count clause.
+	seventeenKeys := make([]session.CSRFKey, 0, 17)
+	for version := uint32(1); version <= 17; version++ {
+		key, err := session.NewCSRFKey(version, make([]byte, 32))
+		if err != nil {
+			t.Fatal(err)
+		}
+		seventeenKeys = append(seventeenKeys, key)
+	}
+	sixteen := base
+	sixteen.CSRFKeys = seventeenKeys[:16]
+	if _, err := newRegistrationHandler(sixteen, nil, false); err != nil {
+		t.Fatal("sixteen distinct keys were refused", err)
+	}
 	duplicate := base.CSRFKeys[0]
 	deviceCookie, err := session.NewCookiePolicy(session.CookieConfig{Name: "__Host-identity_device", SameSite: http.SameSiteLaxMode})
 	if err != nil {
@@ -38,7 +52,7 @@ func TestRegistrationHandlersRefuseEveryInvalidConfiguration(t *testing.T) {
 		"audience too long":        func(c *RegistrationConfig) { c.Audience = strings.Repeat("a", 257) },
 		"audience with space":      func(c *RegistrationConfig) { c.Audience = "ident ity" },
 		"no csrf keys":             func(c *RegistrationConfig) { c.CSRFKeys = nil },
-		"too many csrf keys":       func(c *RegistrationConfig) { c.CSRFKeys = make([]session.CSRFKey, 17) },
+		"too many csrf keys":       func(c *RegistrationConfig) { c.CSRFKeys = seventeenKeys },
 		"zero csrf key version":    func(c *RegistrationConfig) { c.CSRFKeys = append(c.CSRFKeys, zeroKey) },
 		"duplicate csrf key":       func(c *RegistrationConfig) { c.CSRFKeys = append(c.CSRFKeys, duplicate) },
 		"invalid network":          func(c *RegistrationConfig) { c.Network = identityhttp.NetworkConfig{} },
