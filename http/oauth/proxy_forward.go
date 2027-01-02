@@ -217,6 +217,11 @@ func NewProxyForwardHandler(c ProxyForwardConfig) (http.Handler, error) {
 	})
 }
 
+// proxyForwardLookupCheckpoint runs just before the parsed state is borrowed.
+// It does nothing in production; internal tests cancel there to reach the
+// borrow refusal that otherwise needs a concurrent cancellation.
+var proxyForwardLookupCheckpoint = func(context.Context) {}
+
 func proxyForwardParsedLookup(ctx context.Context, c ProxyForwardConfig, rawQuery string) (oauthproxy.CallbackLookup, error) {
 	query, err := oauth.ParseQueryCallback(ctx, rawQuery, c.Provider)
 	if err != nil {
@@ -228,6 +233,7 @@ func proxyForwardParsedLookup(ctx context.Context, c ProxyForwardConfig, rawQuer
 		digest = sha256.Sum256(state)
 		return nil
 	}
+	proxyForwardLookupCheckpoint(ctx)
 	if query.Denied() {
 		err = query.UseDeniedState(ctx, hash)
 	} else if input, ok := query.Input(); ok {
