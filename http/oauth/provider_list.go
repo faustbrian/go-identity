@@ -1,6 +1,7 @@
 package oauthhttp
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -238,6 +239,7 @@ func NewProviderListHandler(c ProviderListConfig) (http.Handler, error) {
 			for _, item := range items {
 				out.Page = append(out.Page, ProviderListItem{ID: item.ID(), DisplayName: item.DisplayName(), SupportedModes: item.SupportedModes()})
 			}
+			providerListEncodeCheckpoint(r.Context())
 			body, err := json.Marshal(out)
 			if err != nil || len(body) > maximumProviderListResponse || r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
@@ -251,6 +253,12 @@ func NewProviderListHandler(c ProviderListConfig) (http.Handler, error) {
 	}
 	return &providerListHandler{pipeline: pipeline}, nil
 }
+
+// providerListEncodeCheckpoint runs just before a page is encoded. It is a
+// no-op in production; internal tests cancel there so the final cancellation
+// check, otherwise reachable only by a concurrent cancellation, is exercised
+// deterministically.
+var providerListEncodeCheckpoint = func(context.Context) {}
 
 type providerListHandler struct{ pipeline http.Handler }
 
