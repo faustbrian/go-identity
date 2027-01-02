@@ -154,3 +154,31 @@ func TestSigninMFAChallengeRefusesASpentProof(t *testing.T) {
 		t.Fatal("a spent challenge proof was delivered", w.Code, w.Body.String())
 	}
 }
+
+// cancellingBody cancels its request the moment the body is read.
+type cancellingBody struct{ cancel context.CancelFunc }
+
+func (b cancellingBody) Read([]byte) (int, error) {
+	b.cancel()
+	return 0, context.Canceled
+}
+
+func (cancellingBody) Close() error { return nil }
+
+// A request cancelled while its body is read is unavailable, not invalid.
+func TestSigninIngressReportsCancellationDuringTheBody(t *testing.T) {
+	c, owner, flow, device := scriptedSigninFixture(t)
+	h, err := NewSigninOptionsHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	r := signinRequest("signin-options", signinIdentifiedWire, flow, device).WithContext(ctx)
+	r.Body = cancellingBody{cancel}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusServiceUnavailable || owner.deniedSignin.options != 0 {
+		t.Fatal("a cancelled body read was not reported unavailable", w.Code, w.Body.String())
+	}
+}
