@@ -251,6 +251,7 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				return s, signinFailure{status: 400, code: "invalid_request"}
 			}
 			input, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
+			signinDecodedStep()
 			if err != nil {
 				if ctx.Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return s, identityhttp.ErrUnavailable
@@ -397,8 +398,12 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 				return
 			}
 			spec, e := result.Issuance.Session.Bindings()
+			if e != nil {
+				respond(503, "unavailable")
+				return
+			}
 			now := c.Now()
-			if e != nil || spec.TenantID != request.TenantID || spec.Audience != c.Audience || spec.SessionID != result.SessionID || result.Issuance.Cookie.Value != "" {
+			if spec.TenantID != request.TenantID || spec.Audience != c.Audience || spec.SessionID != result.SessionID || result.Issuance.Cookie.Value != "" {
 				respond(503, "unavailable")
 				return
 			}
@@ -566,3 +571,8 @@ func sameSigninOwner(a, b any) bool {
 	ta, tb := reflect.TypeOf(a), reflect.TypeOf(b)
 	return ta != nil && ta == tb && ta.Comparable() && a == b
 }
+
+// signinDecodedStep runs just after the signin body is decoded and before
+// the decode error is classified. It does nothing in production; tests
+// replace it to end the request inside that window.
+var signinDecodedStep = func() {}

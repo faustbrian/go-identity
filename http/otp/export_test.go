@@ -17,3 +17,12 @@ func OverrideRequestTenant(t testing.TB, tenant identity.TenantID) {
 	requestTenant = func(identityhttp.NetworkFacts) identity.TenantID { return tenant }
 	t.Cleanup(func() { requestTenant = original })
 }
+
+// OverrideSigninDecodedStep runs step just after the signin body is decoded,
+// until t ends. Tests using it must not call t.Parallel().
+func OverrideSigninDecodedStep(t testing.TB, step func()) {
+	t.Helper()
+	original := signinDecodedStep
+	signinDecodedStep = step
+	t.Cleanup(func() { signinDecodedStep = original })
+}

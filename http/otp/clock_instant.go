@@ -15,12 +15,15 @@ import (
 // remember policy are judged at the returned instant, which delivery also
 // uses for the cookie's remaining lifetime.
 func issuedSessionCurrent(record session.Session, validUntil, now time.Time) (time.Time, bool) {
+	spec, err := record.Bindings()
+	if err != nil {
+		return time.Time{}, false
+	}
 	at, err := record.DeadlineInstant(now)
 	if err != nil || !at.Before(validUntil) {
 		return time.Time{}, false
 	}
-	spec, err := record.Bindings()
-	if err != nil || !at.Before(spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())) {
+	if !at.Before(spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())) {
 		return time.Time{}, false
 	}
 	if _, err = record.Lifetime(at); err != nil {
