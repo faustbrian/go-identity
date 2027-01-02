@@ -28,18 +28,7 @@ func (s StoreSet) TriggerGuardViolationsForTest(ctx context.Context) ([]string, 
 	if err != nil {
 		return nil, err
 	}
-	var violations []string
-	for _, name := range unguarded {
-		if !list.contains(name) {
-			violations = append(violations, "unguarded trigger "+name+": guard it, or list it under [reviewed] with a reason")
-		}
-	}
-	for _, name := range guarded {
-		if list.contains(name) {
-			violations = append(violations, "guarded trigger still listed in trigger-guard-allowlist: "+name)
-		}
-	}
-	return violations, nil
+	return triggerGuardViolations(list, unguarded, guarded), nil
 }
 
 // UnguardedTriggersForTest lists every non-internal trigger in the schemas

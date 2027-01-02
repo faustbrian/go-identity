@@ -25,10 +25,21 @@ var historyTriggerGuards = map[string]map[migrations.Version][]migrationTrigger{
 			{table: "delivery_user_anonymize_completions", name: "delivery_user_anonymize_completion_guard", function: "keep_delivery_user_anonymize_completion", before: true, row: true, update: true, del: true},
 		},
 	},
+	"identity_organization_kernel": {
+		2300: {
+			{table: "identity_command_id_claims", name: "identity_request_key_expiry_guard", function: "request_key_expiry_immutable", before: true, row: true, update: true, del: true},
+			{table: "identity_command_id_claims", name: "identity_request_key_expiry_truncate", function: "request_key_expiry_immutable", before: true, truncate: true},
+		},
+	},
 	"identity_password_change_unclaimed_retirement": {
 		5310: {
 			{table: "identity_command_id_claims", name: "password_change_preparation_retirement_immutable", function: "guard_password_change_preparation_retirement", before: true, row: true, insert: true, update: true, del: true},
 			{table: "identity_command_id_claims", name: "password_change_preparation_retirement_no_truncate", function: "guard_password_change_preparation_retirement", before: true, truncate: true},
+		},
+	},
+	"identity_request_preparation_disposition": {
+		5202: {
+			{table: "request_key_mappings", name: "request_key_mapping_preparation_insert_guard", function: "scim_standalone_preparation_guard", before: true, row: true, insert: true},
 		},
 	},
 	"identity_scim_standalone_preparation": {

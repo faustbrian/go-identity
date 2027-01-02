@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
 // The trigger guard allowlist parses, and its baseline only shrinks against
@@ -60,5 +62,54 @@ func TestTriggerGuardAllowlistParsing(t *testing.T) {
 	grown, _ := readTriggerGuardAllowlist(strings.NewReader("[baseline]\na.b.d\na.b.e\na.b.f\n"))
 	if len(shrunk.grownBaseline(base)) != 0 || len(grown.grownBaseline(base)) != 1 {
 		t.Fatal("baseline ratchet")
+	}
+}
+
+// A guarded trigger may stay listed only as a [reviewed] guarded-by entry;
+// [baseline] and other [reviewed] entries still fail when guarded.
+func TestTriggerGuardViolationsExemptOnlyGuardedBy(t *testing.T) {
+	list, err := readTriggerGuardAllowlist(strings.NewReader(`[reviewed]
+a.b.plain dropped by a later step
+identity.b.by guarded-by=identity_example@7 installed by a wider graph in populated upgrades
+[baseline]
+a.b.backlog
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	guards := map[string]map[migrations.Version][]migrationTrigger{"identity_example": {7: {{table: "b", name: "by"}}}}
+	check := func(unguarded, guarded []string) []string {
+		return triggerGuardViolationsWith(list, guards, unguarded, guarded)
+	}
+	if v := check(nil, []string{"identity.b.by"}); len(v) != 0 {
+		t.Fatal("a guarded-by entry failed while its guard applies", v)
+	}
+	if v := check([]string{"identity.b.by"}, nil); len(v) != 0 {
+		t.Fatal("a guarded-by entry failed without its history", v)
+	}
+	for _, name := range []string{"a.b.backlog", "a.b.plain"} {
+		if v := check(nil, []string{name}); len(v) != 1 {
+			t.Fatal("a guarded trigger still listed outside guarded-by passed", name, v)
+		}
+	}
+	if v := check([]string{"a.b.new"}, nil); len(v) != 1 {
+		t.Fatal("an unlisted unguarded trigger passed", v)
+	}
+	// The named history must guard the trigger, checked on every run, even
+	// when the trigger is not in this composition.
+	for _, wrong := range []map[string]map[migrations.Version][]migrationTrigger{
+		{"identity_other": {7: {{table: "b", name: "by"}}}},
+		{"identity_example": {8: {{table: "b", name: "by"}}}},
+		{"identity_example": {7: {{table: "b", name: "other"}}}},
+		{},
+	} {
+		if v := triggerGuardViolationsWith(list, wrong, nil, nil); len(v) != 1 {
+			t.Fatal("a guarded-by entry whose history does not guard it passed", wrong, v)
+		}
+	}
+	for _, malformed := range []string{"a.b.c guarded-by=ns", "a.b.c guarded-by=@7 why", "a.b.c guarded-by=ns@ why", "a.b.c guarded-by=ns@7"} {
+		if _, err := readTriggerGuardAllowlist(strings.NewReader("[reviewed]\n" + malformed + "\n")); err == nil {
+			t.Fatal("a malformed guarded-by entry parsed", malformed)
+		}
 	}
 }

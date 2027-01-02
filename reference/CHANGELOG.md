@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Breaking: readiness now also guards identity_request_key_expiry_guard and
+  identity_request_key_expiry_truncate (organization kernel) and
+  request_key_mapping_preparation_insert_guard (request preparation
+  disposition) where their history is composed. Before upgrading, check
+  those triggers in pg_trigger, and re-create any saved, unapplied migration
+  plan that includes either history: their source digests change.
+
 - `OAuthDeviceConfiguration` composes beside password MFA: the device flow
   reads browsers through the same MFA-capable session reader as the
   confidential OIDC issuer, so a password session completed with TOTP, OTP
