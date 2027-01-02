@@ -152,6 +152,13 @@ func (s *LinkService) linkExpecting(ctx context.Context, r oauth.CallbackRequest
 	if transaction != "" && (flow.binding.Input.binding().RecordID != transaction || !flow.loadedAt.Before(expires)) {
 		return out, identity.ForbiddenError{}
 	}
+	// A sealed form_post result completes, and after the commit replays,
+	// only for the exact session bearer that started its transaction: the
+	// result crossed the browser in a cookie, and another session holding
+	// it is refused before any exchange or journal replay.
+	if transaction != "" && token == nil && !s.ownsSessionBearer(r.TenantID, r.Session, flow.original) {
+		return out, identity.ForbiddenError{}
+	}
 	if token != nil && !s.possesses(r.TenantID, r.Session, csrf, flow.original) {
 		return out, identity.ForbiddenError{}
 	}
