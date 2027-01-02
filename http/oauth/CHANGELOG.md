@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The One Tap start and callback guards and the shared sign-in callback
+  guard also hook `FlushError`. Behind a writer with `FlushError` but no
+  `http.Flusher`, a flush through `http.ResponseController` skipped their
+  commit decision and header custody.
+
 - Add `FormPostCallbackConfig.Link` and `Config.FormPostLink` for explicit
   account links of a form_post provider. A form_post link-start sets the
   transaction's correlation in the path-scoped frontchannel cookie. The

@@ -406,7 +406,9 @@ func TestOneTapStartDeniesRateOutageAndKnownProviderIPLimit(t *testing.T) {
 
 func TestOneTapStartProtectsResponseCustodyAcrossMiddleware(t *testing.T) {
 	for _, phase := range []identityhttp.MiddlewarePhase{identityhttp.MiddlewareBeforeAuth, identityhttp.MiddlewareAfterAuth, identityhttp.MiddlewareBeforeHandler} {
-		for _, mode := range []string{"early", "expired", "injected"} {
+		// controller-flush commits through http.ResponseController behind a
+		// writer that has FlushError but no http.Flusher.
+		for _, mode := range []string{"early", "expired", "injected", "controller-flush"} {
 			t.Run(mode, func(t *testing.T) {
 				c, p, _, cookie, device := oneTapStartFixture(t)
 				now := c.Now()
@@ -423,6 +425,11 @@ func TestOneTapStartProtectsResponseCustodyAcrossMiddleware(t *testing.T) {
 						if mode == "early" {
 							w.WriteHeader(202)
 						}
+						if mode == "controller-flush" {
+							if err := http.NewResponseController(w).Flush(); err != nil {
+								t.Fatal("controller flush failed", err)
+							}
+						}
 						if mode == "expired" {
 							now = device.ExpiresAt()
 						}
@@ -433,8 +440,12 @@ func TestOneTapStartProtectsResponseCustodyAcrossMiddleware(t *testing.T) {
 					t.Fatal(err)
 				}
 				w := httptest.NewRecorder()
-				h.ServeHTTP(w, oneTapStartRequest(oneTapPromptBody, cookie))
-				if w.Header().Get("Location") != "" || w.Header().Get("Authorization") != "" || strings.Contains(w.Header().Get("Set-Cookie"), "injected") {
+				var target http.ResponseWriter = w
+				if mode == "controller-flush" {
+					target = flushErrorOnlyWriter{w}
+				}
+				h.ServeHTTP(target, oneTapStartRequest(oneTapPromptBody, cookie))
+				if committed := w.Result().Header; committed.Get("Location") != "" || committed.Get("Authorization") != "" || strings.Contains(committed.Get("Set-Cookie"), "injected") {
 					t.Fatal("middleware supplied credential custody")
 				}
 				if mode == "injected" {

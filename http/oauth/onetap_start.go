@@ -682,6 +682,15 @@ func (h *oneTapStartHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				next()
 			}
 		},
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
+				if !delivery.committed {
+					w.WriteHeader(commit(http.StatusOK))
+				}
+				protect()
+				return next()
+			}
+		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(reader io.Reader) (int64, error) {
 				if !delivery.committed && len(delivery.body) != 0 {

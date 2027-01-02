@@ -520,6 +520,15 @@ func (h *sharedCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 				next()
 			}
 		},
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
+				if !delivery.responseCommitted {
+					w.WriteHeader(commit(http.StatusOK))
+				}
+				protect()
+				return next()
+			}
+		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(body io.Reader) (int64, error) {
 				if !delivery.responseCommitted {

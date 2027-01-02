@@ -15,7 +15,8 @@ import (
 // callback claim a sign-in it did not deliver, even with a fresh native
 // result armed: the callback refuses an early commit before native work.
 func TestOneTapCallbackEarlyCommitNeverClaimsAnUndeliveredSignin(t *testing.T) {
-	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+	for _, tc := range earlyWriteCases {
+		write := tc.write
 		c, p, _, r, _ := oneTapCallbackHTTPFixture(t)
 		p.result, p.err = oneTapCallbackHTTPResult(t, c, session.BrowserSession), nil
 		h, err := oauthhttp.NewOneTapCallbackHandler(c)
@@ -27,7 +28,7 @@ func TestOneTapCallbackEarlyCommitNeverClaimsAnUndeliveredSignin(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := deliverytest.NewRecorder()
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(tc.writer(w), r)
 		// A refused early commit may carry no body at all, which claims
 		// nothing; it must still deliver no cookie and not answer 200.
 		if w.Body.Len() == 0 {
@@ -48,7 +49,8 @@ func TestOneTapCallbackEarlyCommitNeverClaimsAnUndeliveredSignin(t *testing.T) {
 // cookies, so after an early 200 the browser gets no redirect, no cookie and
 // no success body.
 func TestSigninCallbackEarlyCommitNeverClaimsAnUndeliveredSignin(t *testing.T) {
-	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+	for _, tc := range earlyWriteCases {
+		write := tc.write
 		c, _, _, _, r, _ := sharedCallbackFixture(t, "identity.oauth.signin-start")
 		result, _, _ := signinDeliveryResult(t, c, session.BrowserSession)
 		owner := &signinDeliveryOwner{result: result}
@@ -62,7 +64,7 @@ func TestSigninCallbackEarlyCommitNeverClaimsAnUndeliveredSignin(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := deliverytest.NewRecorder()
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(tc.writer(w), r)
 		committed := w.Result()
 		delivered := committed.StatusCode == http.StatusSeeOther && committed.Header.Get("Location") == "https://app.example/complete" && len(committed.Cookies()) == 2
 		if !delivered && (len(committed.Cookies()) != 0 || committed.Header.Get("Location") != "" || strings.Contains(w.Body.String(), "signed")) {
