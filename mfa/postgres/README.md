@@ -644,6 +644,22 @@ It rejects unsupported reference methods, mismatched native rows, missing
 authority and over-limit history instead of omitting rows. It does not
 provide trusted-device export or enable a worker on its own.
 
+## Opt-in staged MFA factors privacy export
+
+Register `NewMFAFactorsPrivacyExportContributor()`, or
+`NewMFAFactorsDevicesPrivacyExportContributor()` to add the trusted devices,
+as the `identity/mfa` staged V1 owner instead of the TOTP-only or
+TOTP-and-device contributor, for a native cohort whose writers have always
+tracked the subject lifecycle position. It exports every retained TOTP and
+OTP factor and security-key enrollment with its opaque ID, kind (`totp`,
+`otp` or `security-key`), actual UTC creation timestamp and the label its
+holder gave it, empty when it has none or its label column is not
+installed. OTP and security-key factors are read where their storage is
+installed. A security key removed without a retained row exports nothing.
+Recipients, secrets, credential IDs and public keys are never selected.
+Unmatched rows, duplicate IDs and more than 100 rows fail instead of being
+omitted. The existing profiles and their output are unchanged.
+
 ## Safe selected-profile inventory
 
 `NewTOTPListReader(enrollment)` borrows the existing real TOTP enrollment owner

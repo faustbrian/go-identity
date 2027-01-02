@@ -64,6 +64,28 @@ func TestPrivacyMFAFactorsExportProjectsEveryMethodWithLabels(t *testing.T) {
 	if _, _, err := encodePrivacyMFAFactorsExport([]privacyMFAFactorsExportRow{valid}, []privacyMFADeviceExportRow{{id: valid.factorID, issuedAt: valid.createdAt, matched: true}}); err == nil {
 		t.Fatal("a device colliding with a factor ID was exported")
 	}
+	if _, _, err := encodePrivacyMFAFactorsExport([]privacyMFAFactorsExportRow{{referenceID: "not-an-opaque-id", referenceMethod: "security-key"}}, nil); err == nil {
+		t.Fatal("a removed key with an invalid reference ID was skipped")
+	}
+	many := make([]privacyMFAFactorsExportRow, 0, 100)
+	manyDevices := make([]privacyMFADeviceExportRow, 0, 100)
+	for i := range 100 {
+		id := "AAAAAAAAAAAAAAAAAAA" + string(rune('B'+i/26)) + string(rune('A'+i%26)) + "A"
+		many = append(many, privacyMFAFactorsTestRow(id, "totp", "", at))
+		manyDevices = append(manyDevices, privacyMFADeviceExportRow{id: id, issuedAt: pgtype.Timestamptz{Time: at, Valid: true}, matched: true})
+	}
+	if _, n, err := encodePrivacyMFAFactorsExport(many, nil); err != nil || n != 100 {
+		t.Fatal("100 factors, the bound, were refused", err)
+	}
+	if _, _, err := encodePrivacyMFAFactorsExport(many[:60], manyDevices[60:]); err != nil {
+		t.Fatal("100 combined rows, the bound, were refused", err)
+	}
+	if _, _, err := encodePrivacyMFAFactorsExport(many[:60], manyDevices[59:]); err == nil {
+		t.Fatal("101 combined factors and devices were exported")
+	}
+	if _, _, err := encodePrivacyMFAFactorsExport(append(many, valid), nil); err == nil {
+		t.Fatal("101 factors were exported")
+	}
 	if NewMFAFactorsPrivacyExportContributor().Descriptor() != NewTOTPPrivacyExportContributor().Descriptor() || NewMFAFactorsDevicesPrivacyExportContributor().Descriptor() != NewMFADevicesPrivacyExportContributor().Descriptor() {
 		t.Fatal("the factors profiles do not share the MFA export contract")
 	}

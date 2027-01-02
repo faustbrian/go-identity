@@ -131,6 +131,64 @@ func TestPrivacyMFAFactorsExportProjectionPostgres(t *testing.T) {
 	}
 }
 
+// With TOTP and OTP management installed and no security-key storage, the
+// projection exports the account's TOTP and OTP factors with the labels
+// their holder gave them, and none of another account's.
+func TestPrivacyMFAFactorsExportManagedLabelsPostgres(t *testing.T) {
+	f := newSSOOIDCJITFactorMigrationFixture(t, userAnonymizeOTPFactorHistory())
+	for _, sql := range []string{
+		`INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('tenant-a','label-target','active',1),('tenant-a','label-other','active',1)`,
+		`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT decode(md5('label-'||k),'hex'),'tenant-a',p,decode(repeat('01',32),'hex'),1,decode('01','hex') FROM (VALUES('signup-t','identity.password.signup'),('signup-o','identity.password.signup'),('totp','identity.mfa.enable'),('otp','identity.mfa.enable'),('other','identity.mfa.enable')) v(k,p)`,
+		`INSERT INTO identity.commands(command_id,tenant_id,purpose)
+ SELECT decode(md5('label-'||k),'hex'),'tenant-a',p FROM (VALUES('signup-t','identity.password.signup'),('signup-o','identity.password.signup'),('totp','identity.mfa.enable'),('otp','identity.mfa.enable'),('other','identity.mfa.enable')) v(k,p)`,
+		`INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,initialized_purpose)
+ VALUES('tenant-a','label-target',3,1,decode(md5('label-signup-t'),'hex'),'identity.password.signup'),('tenant-a','label-other',3,1,decode(md5('label-signup-o'),'hex'),'identity.password.signup')`,
+		`INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,label,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
+ SELECT 'tenant-a',u,translate(rtrim(encode(decode(md5('label-'||k),'hex'),'base64'),'='),'+/','-_'),2,1,1,'SHA1',6,30,0,'Example',decode('01','hex'),l,decode(md5('label-'||k),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z','2026-01-01T00:05:00Z','2026-01-01T00:01:00Z'
+ FROM (VALUES('label-target','totp','Phone app'),('label-other','other','Other phone')) v(u,k,l)`,
+		`INSERT INTO identity_mfa.otp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,channel,label,created_command_id,created_purpose,created_at,enrollment_expires_at)
+ VALUES('tenant-a','label-target',translate(rtrim(encode(decode(md5('label-otp'),'hex'),'base64'),'='),'+/','-_'),3,1,2,'email','Old inbox',decode(md5('label-otp'),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z','2026-01-01T00:05:00Z')`,
+	} {
+		if _, err := f.pool.Raw().Exec(f.ctx, sql); err != nil {
+			t.Fatal("seed", err)
+		}
+	}
+	var otp, keys bool
+	if err := f.pool.Raw().QueryRow(f.ctx, privacyMFAFactorsExportStorageSQL).Scan(&otp, &keys); err != nil || !otp || keys {
+		t.Fatal("the fixture's storage is not TOTP and OTP without security keys", otp, keys, err)
+	}
+	rows, err := f.pool.Raw().Query(f.ctx, privacyMFAFactorsExportProjection(otp, keys), "tenant-a", "label-target", int32(privacyTOTPExportMaximumRows+1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected []privacyMFAFactorsExportRow
+	for rows.Next() {
+		var row privacyMFAFactorsExportRow
+		var created *time.Time
+		if err := rows.Scan(&row.referenceID, &row.referenceMethod, &row.factorID, &row.method, &created, &row.label); err != nil {
+			t.Fatal(err)
+		}
+		if created != nil {
+			row.createdAt = pgtype.Timestamptz{Time: *created, Valid: true}
+		}
+		selected = append(selected, row)
+	}
+	rows.Close()
+	content, n, err := encodePrivacyMFAFactorsExport(selected, nil)
+	var out []map[string]string
+	if err != nil || n != 2 || json.Unmarshal(content, &out) != nil {
+		t.Fatal("the managed factors were not exported", err, n)
+	}
+	labels := map[string]string{}
+	for _, row := range out {
+		labels[row["kind"]] = row["label"]
+	}
+	if len(labels) != 2 || labels["totp"] != "Phone app" || labels["otp"] != "Old inbox" {
+		t.Fatal("the managed labels were not exported exactly", labels)
+	}
+}
+
 // On a database holding only TOTP and factor-reference storage, the
 // projection over every method's table cannot run, so export admission
 // failed; the storage probe reports neither OTP nor security-key storage and
