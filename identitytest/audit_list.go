@@ -179,5 +179,5 @@ func validAuditListCursor(cursor string) bool {
 }
 
 func validAuditListTime(instant time.Time) bool {
-	return !instant.IsZero() && instant.Year() >= 1 && instant.Year() <= 9999 && instant.Location() == time.UTC
+	return !instant.IsZero() && instant.UTC().Year() >= 1 && instant.UTC().Year() <= 9999 && instant.Location() == time.UTC
 }

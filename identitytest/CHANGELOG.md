@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - Add `IdentitytestOrganizationDelete`, which deletes one isolated
   organization fixture through a borrowed `OrganizationFixtureDeleter` and
   returns the repeat-safe `OrganizationDeleteCompleted` or

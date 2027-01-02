@@ -200,5 +200,5 @@ func ssoProviderCredentialsRotateBody(req SSOProviderCredentialsRotateRequest) (
 }
 
 func ssoProviderCredentialsRotateTime(at time.Time) bool {
-	return !at.IsZero() && at.Year() >= 1 && at.Year() <= 9999 && at == at.UTC().Truncate(time.Microsecond)
+	return !at.IsZero() && at.UTC().Year() >= 1 && at.UTC().Year() <= 9999 && at == at.UTC().Truncate(time.Microsecond)
 }

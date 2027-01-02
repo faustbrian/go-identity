@@ -129,7 +129,7 @@ func IdentitytestAdminUserBan(owner testing.TB, ctx context.Context, req AdminUs
 		_, offset := expires.Zone()
 		// The native route accepts only explicit UTC microsecond instants.
 		// Reject lossy precision and timezone conversion before serialization.
-		if expires.IsZero() || expires.Year() < 1 || expires.Year() > 9999 || expires.Nanosecond()%1000 != 0 || offset != 0 {
+		if expires.IsZero() || expires.UTC().Year() < 1 || expires.UTC().Year() > 9999 || expires.Nanosecond()%1000 != 0 || offset != 0 {
 			return nil, invalid
 		}
 	}

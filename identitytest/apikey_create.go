@@ -126,7 +126,7 @@ func validAPIKeyCreateFields(req APIKeyCreateRequest) bool {
 			}
 		}
 	}
-	if req.ExpiresAt.IsZero() || req.ExpiresAt.Year() < 1 || req.ExpiresAt.Year() > 9999 || req.ExpiresAt.Nanosecond()%1000 != 0 {
+	if req.ExpiresAt.IsZero() || req.ExpiresAt.UTC().Year() < 1 || req.ExpiresAt.UTC().Year() > 9999 || req.ExpiresAt.Nanosecond()%1000 != 0 {
 		return false
 	}
 	// time.Time's RFC3339 JSON form discards offset seconds. Reject such a zone
