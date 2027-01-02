@@ -108,12 +108,16 @@ type auditPolicyRate struct {
 	actor      identity.UserID
 	retry      time.Duration
 	err        error
+	during     func()
 }
 
 func (r *auditPolicyRate) Configured() bool { return r != nil && r.configured }
 func (r *auditPolicyRate) AdmitAuditRetentionPolicyUpdate(_ context.Context, facts identityhttp.NetworkFacts, actor identity.UserID) (time.Duration, error) {
 	r.calls++
 	r.facts, r.actor = facts, actor
+	if r.during != nil {
+		r.during()
+	}
 	return r.retry, r.err
 }
 
