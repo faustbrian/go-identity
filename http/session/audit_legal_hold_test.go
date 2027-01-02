@@ -21,13 +21,18 @@ type legalHoldNative struct {
 	input      sessionhttp.AuditLegalHoldInput
 	err        error
 	change     func(*sessionhttp.AuditLegalHoldResult)
+	bounded    func(context.Context) context.Context
 }
 
 func (n *legalHoldNative) ChangeAuditLegalHoldWithAdmission(ctx context.Context, input sessionhttp.AuditLegalHoldInput, admit func(context.Context, identity.UserID) error) (sessionhttp.AuditLegalHoldResult, error) {
 	n.calls++
 	n.input = input
+	admitted := ctx
+	if n.bounded != nil {
+		admitted = n.bounded(ctx)
+	}
 	for range n.admissions {
-		if err := admit(ctx, "authenticated-admin"); err != nil && n.admissions == 1 {
+		if err := admit(admitted, "authenticated-admin"); err != nil && n.admissions == 1 {
 			return sessionhttp.AuditLegalHoldResult{}, err
 		}
 	}
@@ -39,16 +44,20 @@ func (n *legalHoldNative) ChangeAuditLegalHoldWithAdmission(ctx context.Context,
 }
 
 type legalHoldRate struct {
-	calls int
-	ops   []string
-	retry time.Duration
-	err   error
+	calls  int
+	ops    []string
+	retry  time.Duration
+	err    error
+	during func()
 }
 
 func (*legalHoldRate) Configured() bool { return true }
 func (r *legalHoldRate) AdmitAuditLegalHold(_ context.Context, _ identityhttp.NetworkFacts, op string, _ identity.UserID) (time.Duration, error) {
 	r.calls++
 	r.ops = append(r.ops, op)
+	if r.during != nil {
+		r.during()
+	}
 	return r.retry, r.err
 }
 
