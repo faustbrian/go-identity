@@ -211,7 +211,7 @@ http/session/admin_session_list.go:NewAdminSessionListFeature@04092afa+2#89a2b55
 http/session/admin_session_list.go:adminSessionListHandler.decode@326775bc+2#77ed4848.10  session.NewCredential fails only for a nil token, and the token here is the one session.ParseToken just returned
 http/session/admin_session_list.go:projectAdminSessionList@4090196b+2#20ab667a.2  decode already accepted this same input cursor through adminSessionListCursor, which is a pure function of the cursor string
 http/session/bearer_issue.go:handleBearerIssue@d8b665df+3#1f362512.3  json.Marshal of a struct of two strings and a UTC time cannot fail: the check above refuses any expiry whose UTC year falls outside 0 through 9999
-risk/captcha_issuance.go:CaptchaEvidenceIssuer.issue@3cd24014+1#3a000079.2  admitFacts (:649-692) returns only captchaAdmitted, captchaDefinite or captchaFault, each handled above
+risk/captcha_issuance.go:CaptchaEvidenceIssuer.issue@5668849c+1#3a000079.2  admitFacts (:649-692) returns only captchaAdmitted, captchaDefinite or captchaFault, each handled above
 risk/captcha_observed.go:NewObservedCaptchaEvidenceIssuer@8579901a+2#09bd7aee.3  captchaAuditClock is a non-nil value and NewIdentitySecurityEventV1's builder and redactor configs are constants (security_event.go:132-144)
 risk/captcha_observed.go:NewObservedCaptchaEvidenceIssuer@8579901a+2#d72852af  IdentitySecurityEventV1.Build always returns an explicitly redacted record (security_event.go:151)
 risk/captcha_observed.go:ObservedCaptchaEvidenceIssuer.attribution@fb005f09+1#ad3010a0.5  NewFlowContext admits only FlowPreAuth, FlowAuthenticated and FlowAdministrator

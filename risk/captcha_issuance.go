@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"net/url"
 	"reflect"
 	"slices"
@@ -581,7 +580,11 @@ func (s CaptchaEvidenceIssuer) issue(ctx context.Context, i CaptchaEvidenceInten
 				return captchaUnknown()
 			}
 			original, replayErr := captchaExecutionResult(i, replayed)
-			if replayErr != nil || original.Outcome != EvidenceCommitted || replayed.state.record != r {
+			if replayErr != nil {
+				return CaptchaEvidenceResult{Outcome: EvidenceUnknown}, ErrInvalidEvidenceExecution
+			}
+			// A valid reconciliation must name this exact committed record.
+			if original.Outcome != EvidenceCommitted || replayed.state.record != r {
 				return CaptchaEvidenceResult{Outcome: EvidenceUnknown}, ErrInvalidEvidenceExecution
 			}
 			return original, nil
@@ -712,7 +715,10 @@ func captchaField(s CaptchaString, supported bool, max int) bool {
 	}
 	return s.Available && captchaASCII(s.Value, max)
 }
-func captchaScore(v float64) bool { return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0 && v <= 1 }
+
+// captchaScore admits only [0, 1]: NaN compares false and infinities lie
+// outside the range, so the range check alone refuses them.
+func captchaScore(v float64) bool { return v >= 0 && v <= 1 }
 func captchaHostname(s string) bool {
 	if len(s) == 0 || len(s) > 253 {
 		return false
