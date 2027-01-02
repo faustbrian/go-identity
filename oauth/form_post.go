@@ -239,11 +239,27 @@ func (r FormPostLinkCompleteRequest) Validate() error {
 	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
 }
 
+// Format refuses implicit disclosure of the sealed provider response and
+// browser attribution.
+func (FormPostLinkCompleteRequest) Format(s fmt.State, _ rune) {
+	_, _ = s.Write([]byte("oauth.FormPostLinkCompleteRequest(redacted)"))
+}
+
+// MarshalJSON refuses accidental persistence or export of the sealed result.
+func (FormPostLinkCompleteRequest) MarshalJSON() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+
+// MarshalText refuses accidental textual export of the sealed result.
+func (FormPostLinkCompleteRequest) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+
 // FormPostLink links an account through a form_post provider in two steps.
 // SealFormPostLinkResult runs at the form-post callback: it authenticates
-// the link transaction by its state and the one-use correlation bound to it,
-// stores nothing, and seals the exact raw form body with the transaction and
-// a short expiry; a signin transaction is refused. CompleteFormPostLink runs
+// the link transaction by its state and the correlation bound to it, then
+// durably records the transaction's single form_post receipt by
+// compare-and-set, so the correlation is one-use and a second callback for
+// the transaction is refused; it writes no identity, session, account or
+// link state, exchanges nothing, and seals the exact raw form body with the
+// transaction, the link purpose and a short expiry. A signin transaction is
+// refused. CompleteFormPostLink runs
 // at the ordinary callback with the signed-in session and completes the link
 // through the same path as a query callback: the session must own the
 // transaction, the commit fences it, and the sealed result is spent with the

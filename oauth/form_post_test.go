@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strings"
@@ -460,6 +461,15 @@ func TestFormPostLinkRequestShapes(t *testing.T) {
 	complete := oauth.FormPostLinkCompleteRequest{Result: "sealed", TenantID: start.TenantID, Provider: "apple", Session: start.FlowCookie, Origin: start.Origin, Network: start.Network}
 	if err := complete.Validate(); err != nil {
 		t.Fatal("complete form_post link request refused", err)
+	}
+	if text := fmt.Sprintf("%v", complete); !strings.Contains(text, "redacted") || strings.Contains(text, "sealed") {
+		t.Fatal("form_post link completion formatting not redacted")
+	}
+	if _, err := json.Marshal(complete); err == nil {
+		t.Fatal("form_post link completion marshalled to JSON")
+	}
+	if _, err := complete.MarshalText(); err == nil {
+		t.Fatal("form_post link completion marshalled to text")
 	}
 	for name, change := range map[string]func(*oauth.FormPostLinkCompleteRequest){
 		"no result": func(r *oauth.FormPostLinkCompleteRequest) { r.Result = "" },
