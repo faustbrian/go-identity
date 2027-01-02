@@ -468,7 +468,9 @@ func serveCORSCustody(next http.Handler, w http.ResponseWriter, r *http.Request,
 				return next(corsPolicyReader{reader: reader, apply: apply})
 			}
 		},
-		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { apply(); next() } },
+		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { apply(); next() } }, FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error { apply(); return next() }
+		},
 	})
 	next.ServeHTTP(owned, r)
 }

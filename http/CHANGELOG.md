@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The operation pipeline, router and CORS response guards also hook
+  `FlushError`. Behind a writer with `FlushError` but no `http.Flusher`,
+  a flush through `http.ResponseController` skipped their `Flush` hooks:
+  it left the pipeline unaware of the commit and committed without the
+  router's and CORS header policy.
+
 - `HTTPServer`'s request writer now also implements `http.Flusher`.
   With `FlushError` alone, httpsnoop installed no `Flush` hook in a
   response guard, so a flush through `http.ResponseController` committed

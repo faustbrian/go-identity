@@ -241,6 +241,9 @@ func NewOperationPipeline[T any](c OperationPipelineConfig[T]) (handler http.Han
 				return func(body []byte) (int, error) { committed = true; return next(body) }
 			},
 			Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { committed = true; next() } },
+			FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+				return func() error { committed = true; return next() }
+			},
 			ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 				return func(reader io.Reader) (int64, error) {
 					// ReadFrom may bypass Write. Conservatively retain response custody

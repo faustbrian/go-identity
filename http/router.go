@@ -452,6 +452,15 @@ func (h *routerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		},
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
+				if err := before(0); err != nil {
+					return err
+				}
+				committed = true
+				return next()
+			}
+		},
 		ReadFrom: func(_ httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(source io.Reader) (int64, error) {
 				if err := before(0); err != nil {
