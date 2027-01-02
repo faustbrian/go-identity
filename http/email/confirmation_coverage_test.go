@@ -36,11 +36,12 @@ func TestConfirmationRefusesMalformedInputBeforeTheOwner(t *testing.T) {
 		field, value string
 		zeroClock    bool
 		want         int
+		code         string
 	}{
-		"malformed command": {field: "commandID", value: "not an id", want: 400},
-		"plain callback":    {field: "callback", value: "http://tenant.example/finish", want: 400},
-		"malformed token":   {field: "token", value: strings.Repeat("x", 40), want: 400},
-		"stopped clock":     {zeroClock: true, want: 503},
+		"malformed command": {field: "commandID", value: "not an id", want: 400, code: "invalid_request"},
+		"plain callback":    {field: "callback", value: "http://tenant.example/finish", want: 400, code: "invalid_request"},
+		"malformed token":   {field: "token", value: strings.Repeat("x", 40), want: 400, code: "invalid_request"},
+		"stopped clock":     {zeroClock: true, want: 503, code: "unavailable"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, s, body := fixture(t)
@@ -62,9 +63,7 @@ func TestConfirmationRefusesMalformedInputBeforeTheOwner(t *testing.T) {
 			}
 			w := httptest.NewRecorder()
 			h.ServeHTTP(w, request(body))
-			if w.Code != tc.want || s.calls != 0 {
-				t.Fatalf("status %d (want %d), owner calls %d", w.Code, tc.want, s.calls)
-			}
+			refusedBeforeOwner(t, w, tc.want, tc.code, s.calls)
 		})
 	}
 }
@@ -117,9 +116,7 @@ func TestVerificationSigninChallengeDeliveryRefusals(t *testing.T) {
 				return out, err
 			}
 			w := f.serve(t, f.request(t))
-			if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "challengeRequired") {
-				t.Fatalf("a refused challenge was delivered: %d %s", w.Code, w.Body.String())
-			}
+			committedUndelivered(t, f, w)
 		})
 	}
 }
@@ -146,8 +143,10 @@ func TestVerificationSigninChallengeFreshnessPanicWithholds(t *testing.T) {
 	var n atomic.Int32
 	now := f.now
 	f.config.Confirmation.Now = func() time.Time {
-		// Delivery rechecks freshness last: fail those readings only.
-		if n.Add(1) >= calls-1 {
+		// The last three readings are deliveryFresh's rechecks (binding.go):
+		// the WriteHeader hook's, then protect()'s during and after it.
+		// Every earlier reading, the handler's own included, succeeds.
+		if n.Add(1) >= calls-2 {
 			panic("clock")
 		}
 		return now
@@ -155,7 +154,5 @@ func TestVerificationSigninChallengeFreshnessPanicWithholds(t *testing.T) {
 	f.service.result = func(r email.VerificationSigninRequest) (email.VerificationSigninResult, error) {
 		return challengeResult(f, r)
 	}
-	if w := f.serve(t, f.request(t)); w.Result().Header.Get("X-MFA-Token") != "" {
-		t.Fatalf("a challenge credential was delivered without its freshness check: %d", w.Code)
-	}
+	committedUndelivered(t, f, f.serve(t, f.request(t)))
 }

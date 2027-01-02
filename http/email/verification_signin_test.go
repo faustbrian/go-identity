@@ -46,11 +46,13 @@ type signinFixture struct {
 	// sessionAudience, when set, replaces the configured audience in the
 	// issued session.
 	sessionAudience string
-	config          emailhttp.VerificationSigninConfig
-	owner           *owner
-	service         *signinService
-	body            string
-	now             time.Time
+	// child is the sign-in command the native owner last committed.
+	child   identity.CommandID
+	config  emailhttp.VerificationSigninConfig
+	owner   *owner
+	service *signinService
+	body    string
+	now     time.Time
 }
 
 func newSigninFixture(t *testing.T) *signinFixture {
@@ -112,6 +114,7 @@ func (f *signinFixture) signedIn(r email.VerificationSigninRequest) (email.Verif
 	verification := f.verification(t, r)
 	v, _ := verification.Recovery.Bindings()
 	child, _ := identity.NewCommandID()
+	f.child = child
 	token, _ := session.NewToken(32)
 	key, _ := session.NewDigestKey(1, make([]byte, 32))
 	digest, _ := token.Digest(key, string(v.TenantID))
@@ -199,8 +202,16 @@ func TestVerificationSigninRefusesUnboundDelivery(t *testing.T) {
 				return signed, err
 			}
 			w := f.serve(t, f.request(t))
-			if w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" {
-				t.Fatalf("an unbound session was delivered: %d %s", w.Code, w.Body.String())
+			if name != "no browser custody" {
+				committedUndelivered(t, f, w)
+				return
+			}
+			// A receipt without its browser custody is malformed, so none
+			// of it is trusted: the parent's committed outcome is reported,
+			// but no confirmation or sign-in is claimed from it.
+			out := decodeConfirmation(t, w)
+			if w.Code != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "committed" || out.Confirmed || out.Signin != nil || out.Address != nil || out.Recovery != nil || len(w.Result().Cookies()) != 0 || w.Result().Header.Get("X-CSRF-Token") != "" {
+				t.Fatalf("a malformed receipt was trusted: %d %s", w.Code, w.Body.String())
 			}
 		})
 	}
@@ -220,9 +231,7 @@ func TestVerificationSigninRequiresTheOriginalBrowser(t *testing.T) {
 			r := f.request(t)
 			edit(r)
 			w := f.serve(t, r)
-			if w.Code != http.StatusBadRequest || f.service.calls != 0 {
-				t.Fatalf("a request without the original browser reached the owner: %d", w.Code)
-			}
+			refusedBeforeOwner(t, w, http.StatusBadRequest, "invalid_request", f.service.calls)
 		})
 	}
 }
@@ -314,11 +323,15 @@ func TestVerificationSigninRefusesAnExpiredDevice(t *testing.T) {
 				}
 			}
 			w := f.serve(t, f.request(t))
-			if w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 || w.Header().Get("X-CSRF-Token") != "" {
-				t.Fatalf("a session was delivered to an expired device: %d %s", w.Code, w.Body.String())
+			if during == "during the native call" {
+				committedUndelivered(t, f, w)
+				return
 			}
-			if during == "before the native call" && f.service.calls != 0 {
-				t.Fatal("an expired device reached the native owner")
+			// The owner never ran, so nothing committed: the handler had
+			// entered, but its outcome is unknown rather than committed.
+			out := decodeConfirmation(t, w)
+			if w.Code != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "unknown" || out.Confirmed || out.Signin != nil || out.Address != nil || f.service.calls != 0 || len(w.Result().Cookies()) != 0 {
+				t.Fatalf("an expired device reached the owner or claimed an outcome: %d %s", w.Code, w.Body.String())
 			}
 		})
 	}
@@ -337,9 +350,7 @@ func TestVerificationSigninRefusesSpentCredentials(t *testing.T) {
 				return out, err
 			}
 			w := f.serve(t, f.request(t))
-			if w.Code != http.StatusServiceUnavailable || len(w.Result().Cookies()) != 0 {
-				t.Fatalf("a spent credential was delivered again: %d %s", w.Code, w.Body.String())
-			}
+			committedUndelivered(t, f, w)
 		})
 	}
 }
@@ -349,3 +360,40 @@ func identityIssueCommitted(out email.VerificationSigninResult) session.IssueRes
 }
 
 func sessionCSRFZero() session.CSRFToken { return session.CSRFToken{} }
+
+// decodeConfirmation reads the response body the browser receives.
+func decodeConfirmation(t *testing.T, w *httptest.ResponseRecorder) emailhttp.ConfirmationResponse {
+	t.Helper()
+	var out emailhttp.ConfirmationResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("undecodable response %d: %s", w.Code, w.Body.String())
+	}
+	return out
+}
+
+// committedUndelivered pins the ambiguous-outcome contract: the parent
+// verification and the child sign-in both committed, transport refused to
+// deliver the credential, and the body says so instead of reporting none.
+func committedUndelivered(t *testing.T, f *signinFixture, w *httptest.ResponseRecorder) {
+	t.Helper()
+	out := decodeConfirmation(t, w)
+	if w.Code != http.StatusServiceUnavailable || out.Error != "unavailable" || out.CommitOutcome != "committed" || !out.Confirmed || out.CommandID != f.service.last.Confirmation.CommandID || out.Address != nil {
+		t.Fatalf("the committed verification was not reported undelivered: %d %s", w.Code, w.Body.String())
+	}
+	s := out.Signin
+	if s == nil || s.CommandID != f.child || s.CommitOutcome != "committed" || s.SignedIn || s.SessionID != "" || s.ChallengeRequired || s.ChallengeID != "" || s.ChallengeMethod != "" || !s.ChallengeExpiresAt.IsZero() {
+		t.Fatalf("the committed sign-in lost its outcome or kept a credential field: %s", w.Body.String())
+	}
+	if len(w.Result().Cookies()) != 0 || w.Result().Header.Get("X-CSRF-Token") != "" || w.Result().Header.Get("X-MFA-Token") != "" {
+		t.Fatal("a refused delivery still set a credential header")
+	}
+}
+
+// refusedBeforeOwner pins a refusal before the native owner ran.
+func refusedBeforeOwner(t *testing.T, w *httptest.ResponseRecorder, status int, code string, calls int) {
+	t.Helper()
+	out := decodeConfirmation(t, w)
+	if w.Code != status || out.Error != code || out.CommitOutcome != "none" || out.Confirmed || out.CommandID != "" || out.Signin != nil || out.Address != nil || out.Recovery != nil || calls != 0 {
+		t.Fatalf("status %d (want %d), calls %d: %s", w.Code, status, calls, w.Body.String())
+	}
+}
