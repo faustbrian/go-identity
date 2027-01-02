@@ -600,9 +600,18 @@ func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	}
 	thief.client.Jar.SetCookies(target, []*http.Cookie{{Name: handoff.Name, Value: handoff.Value, Path: "/v1/mfa", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}})
 	stolen := verify(thief, "FBQUFBQUFBQUFBQUFBQUFA")
+	stolenWire, err := io.ReadAll(stolen.Body)
 	_ = stolen.Body.Close()
-	if stolen.StatusCode == http.StatusOK || sessions() != before {
-		t.Fatal("a stolen handoff cookie completed another browser's continuation", stolen.StatusCode)
+	var stolenOut struct {
+		SignedIn      bool
+		CommitOutcome string
+		Error         string
+	}
+	// The bearer reached the owner, so only the consumed-browser fence can
+	// refuse it: the 403 denial before any command runs (commitOutcome none), not the
+	// 400 a request without any bearer gets.
+	if err != nil || stolen.StatusCode != http.StatusForbidden || json.Unmarshal(stolenWire, &stolenOut) != nil || stolenOut.SignedIn || stolenOut.Error != "denied" || stolenOut.CommitOutcome != "none" || len(stolen.Cookies()) > 1 || sessions() != before {
+		t.Fatal("a stolen handoff cookie was not refused by the consumed-browser fence", stolen.StatusCode, string(stolenWire))
 	}
 	// The browser's own jar sends the handoff cookie to /v1/mfa.
 	done := verify(b, "ExMTExMTExMTExMTExMTEw")
