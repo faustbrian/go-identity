@@ -416,17 +416,32 @@ func (e *MFARecoverySessionEffect) Recover(ctx context.Context, w kernel.Recover
 		}
 		return kernel.RecoveryNotCommitted, nil
 	}
-	var sourceID, sourceVersion, before, after string
-	var source, chain, binding, result []byte
-	var count int64
-	if rows.Scan(&sourceID, &sourceVersion, &source, &count, &chain, &binding, &result, &before, &after) != nil || rows.Next() || rows.Err() != nil || !scopeID(sourceID) || count < 1 || count > 1024 || len(source) != 32 || len(chain) != 32 || len(binding) != 32 || len(result) != 32 || before != strconv.FormatUint(l.BeforeVersion, 10) || after != strconv.FormatUint(l.AfterVersion, 10) {
+	var row mfaRecoveryDispositionRow
+	if rows.Scan(&row.sourceID, &row.sourceVersion, &row.source, &row.count, &row.chain, &row.binding, &row.result, &row.before, &row.after) != nil || rows.Next() || rows.Err() != nil {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	if _, err := canonicalPasswordVersion(sourceVersion); err != nil {
+	return row.recovery(l)
+}
+
+// mfaRecoveryDispositionRow is one retained disposition as read back.
+type mfaRecoveryDispositionRow struct {
+	sourceID, sourceVersion, before, after string
+	source, chain, binding, result         []byte
+	count                                  int64
+}
+
+// recovery judges a read-back disposition against the command's lifecycle
+// without trusting the table's own constraints: its source, bounds, digest
+// widths, factor versions and result digest must all hold.
+func (r mfaRecoveryDispositionRow) recovery(l kernel.LifecyclePlan) (kernel.RecoveryStatus, error) {
+	if !scopeID(r.sourceID) || r.count < 1 || r.count > 1024 || len(r.source) != 32 || len(r.chain) != 32 || len(r.binding) != 32 || len(r.result) != 32 || r.before != strconv.FormatUint(l.BeforeVersion, 10) || r.after != strconv.FormatUint(l.AfterVersion, 10) {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
-	want := mfaRecoveryEffectResult([32]byte(binding), [32]byte(source), [32]byte(chain), uint32(count), l.BeforeVersion, l.AfterVersion)
-	if !bytes.Equal(result, want[:]) {
+	if _, err := canonicalPasswordVersion(r.sourceVersion); err != nil {
+		return kernel.RecoveryUnknown, identity.UnavailableError{}
+	}
+	want := mfaRecoveryEffectResult([32]byte(r.binding), [32]byte(r.source), [32]byte(r.chain), uint32(r.count), l.BeforeVersion, l.AfterVersion)
+	if !bytes.Equal(r.result, want[:]) {
 		return kernel.RecoveryUnknown, identity.UnavailableError{}
 	}
 	return kernel.RecoveryCommitted, nil
