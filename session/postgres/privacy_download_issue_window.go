@@ -20,7 +20,7 @@ func privacyDownloadIssueWindow(now time.Time, lifetime session.Lifetime, create
 		expires = lifetime.ExpiresAt
 	}
 	expires = expires.UTC().Truncate(time.Second)
-	if issued.Unix() <= 0 || issued.Before(created) || !now.Before(expires) || expires.Year() > 9999 {
+	if issued.Unix() <= 0 || issued.Before(created) || !now.Before(expires) || expires.UTC().Year() > 9999 {
 		return time.Time{}, time.Time{}, identity.ForbiddenError{}
 	}
 	return issued, expires, nil

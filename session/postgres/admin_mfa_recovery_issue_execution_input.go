@@ -64,7 +64,7 @@ func validAdminMFARecoveryIssueInputText(s string) bool {
 }
 
 func (in adminMFARecoveryIssueInput) valid() bool {
-	return in.at.After(time.Unix(0, 0)) && in.at.Year() <= 9999 && in.at.Location() == time.UTC && in.at.Nanosecond()%1000 == 0 &&
+	return in.at.After(time.Unix(0, 0)) && in.at.UTC().Year() <= 9999 && in.at.Location() == time.UTC && in.at.Nanosecond()%1000 == 0 &&
 		in.target.UserAuthorityVersion > 0 && in.target.IdentifierAuthorityVersion > 0 && in.target.CredentialAuthorityVersion > 0 &&
 		validAdminMFARecoveryIssueInputText(in.sessionID) && in.networkDigest != ([32]byte{})
 }

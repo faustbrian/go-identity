@@ -61,7 +61,7 @@ func UseSSORecoverySession[R SessionRows](ctx context.Context, w SSORecoverySess
 	if err != nil || bounded.Err() != nil {
 		return readError(bounded, err)
 	}
-	if now.IsZero() || now.Year() < 1 || now.Year() > 9999 {
+	if now.IsZero() || now.UTC().Year() < 1 || now.UTC().Year() > 9999 {
 		return identity.UnavailableError{}
 	}
 	if now.Before(s.IssuedAt) || !now.Before(s.ExpiresAt) {

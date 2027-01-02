@@ -72,7 +72,7 @@ func parsePrivacySessionExportTime(value, layout string) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	at, err := time.Parse(layout, value)
-	if err != nil || at.IsZero() || at.Year() < 1 || at.UTC().Format(layout) != value {
+	if err != nil || at.IsZero() || at.UTC().Year() < 1 || at.UTC().Format(layout) != value {
 		return time.Time{}, false
 	}
 	return at, true

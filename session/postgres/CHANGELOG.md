@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - Session issuance refuses a trusted clock whose UTC year falls outside 1
   through 9999, the time authorization receives. A clock such as
   9999-12-31T23:00-05:00 previously reached authorization as year 10000.
