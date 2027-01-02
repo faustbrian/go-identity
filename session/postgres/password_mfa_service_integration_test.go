@@ -122,6 +122,9 @@ func testPasswordMFASessionRead(t *testing.T, ctx context.Context, pool *databas
 		t.Run("administrative reset actor source prepares independent cookies", func(t *testing.T) {
 			testAdminMFAResetActorSourcePrepare(t, ctx, pool, c, withCSRF, issuedToken)
 		})
+		t.Run("active TOTP primary custody", func(t *testing.T) {
+			testActiveTOTPPrimaryCustody(t, ctx, pool, c, withCSRF, issuedToken)
+		})
 	}
 	parentObserver, err := NewOriginalPasswordTOTPParentObserver(pool, c)
 	if err != nil {
