@@ -7,7 +7,9 @@
   (`identity.account.link-start`) beside existing-account signin. It adds
   the wider constraint NOT VALID and drops the signin-only one under a
   bounded lock, then validates in a separate step. Apply it after
-  `FormPostMigrationSource`, before serving form_post link starts.
+  `FormPostMigrationSource`, before serving form_post link starts. A third
+  step renames the validated constraint back to the canonical
+  `transactions_response_mode_form_post_check` that readiness guards name.
 
 - The RP logout row refuses an issue or expiry time whose UTC year falls
   after 9999 as forbidden. Such a time, inside year 9999 only in its own

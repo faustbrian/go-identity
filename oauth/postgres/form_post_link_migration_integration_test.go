@@ -65,7 +65,7 @@ func TestFormPostLinkMigrationAdmitsLinkStarts(t *testing.T) {
 		t.Fatal("a form_post link row was admitted before the expansion", err)
 	}
 	expansion, err := (FormPostLinkMigrationSource{Schema: "oauth_rp", Version: 103}).Load(ctx)
-	if err != nil || len(expansion) != 2 {
+	if err != nil || len(expansion) != 3 {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(ctx, expansion[0].UpSQL()); err != nil {
@@ -80,15 +80,23 @@ func TestFormPostLinkMigrationAdmitsLinkStarts(t *testing.T) {
 	if err := insert("identity.account.link-start", false); err != nil {
 		t.Fatal("a query link row was refused after the expansion", err)
 	}
+	if err := insert("identity.oauth.reauthentication-start", true); !refused(err) {
+		t.Fatal("a form_post row for another operation was admitted after the expansion", err)
+	}
 	if _, err := db.Exec(ctx, expansion[1].UpSQL()); err != nil {
 		t.Fatal("validating the populated table failed", err)
 	}
-	var constraints int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM pg_constraint WHERE conrelid='oauth_rp.transactions'::regclass AND conname='transactions_response_mode_form_post_link_check' AND convalidated`).Scan(&constraints); err != nil || constraints != 1 {
-		t.Fatal("the wider constraint is not the single validated one", constraints, err)
+	if _, err := db.Exec(ctx, expansion[2].UpSQL()); err != nil {
+		t.Fatal("cutover to the canonical name failed", err)
 	}
-	var old int
-	if err := db.QueryRow(ctx, `SELECT count(*) FROM pg_constraint WHERE conrelid='oauth_rp.transactions'::regclass AND conname='transactions_response_mode_form_post_check'`).Scan(&old); err != nil || old != 0 {
-		t.Fatal("the signin-only constraint survived", old, err)
+	// Readiness and catalog guards name transactions_response_mode_form_post_check:
+	// after the cutover it is the single validated constraint and admits links.
+	var canonical, interim int
+	var definition string
+	if err := db.QueryRow(ctx, `SELECT count(*) FILTER(WHERE conname='transactions_response_mode_form_post_check' AND convalidated),count(*) FILTER(WHERE conname='transactions_response_mode_form_post_link_check'),coalesce(max(pg_get_constraintdef(oid)) FILTER(WHERE conname='transactions_response_mode_form_post_check'),'') FROM pg_constraint WHERE conrelid='oauth_rp.transactions'::regclass`).Scan(&canonical, &interim, &definition); err != nil || canonical != 1 || interim != 0 || !strings.Contains(definition, "identity.account.link-start") {
+		t.Fatal("the canonical constraint is not the single validated wider one", canonical, interim, definition, err)
+	}
+	if err := insert("identity.account.link-start", true); err != nil {
+		t.Fatal("a form_post link row was refused after the cutover", err)
 	}
 }

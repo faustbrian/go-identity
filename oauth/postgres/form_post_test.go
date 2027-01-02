@@ -333,8 +333,11 @@ func TestFormPostCallbackBrowserRequiresTheLivePreauth(t *testing.T) {
 
 func TestFormPostLinkMigrationSplitsValidationFromTheLockingStep(t *testing.T) {
 	steps, err := (FormPostLinkMigrationSource{Schema: "identity_social", Version: 9}).Load(context.Background())
-	if err != nil || len(steps) != 2 || steps[0].Version() != migrations.Version(9) || steps[1].Version() != migrations.Version(10) {
+	if err != nil || len(steps) != 3 || steps[0].Version() != migrations.Version(9) || steps[1].Version() != migrations.Version(10) || steps[2].Version() != migrations.Version(11) {
 		t.Fatal("form_post link migration", err)
+	}
+	if cutover := steps[2].UpSQL(); !strings.Contains(cutover, "SET LOCAL lock_timeout='2s'") || !strings.Contains(cutover, "RENAME CONSTRAINT transactions_response_mode_form_post_link_check TO transactions_response_mode_form_post_check") || strings.Contains(cutover, "VALIDATE") || strings.Contains(cutover, "DROP") {
+		t.Fatal("the cutover is not the canonical rename alone")
 	}
 	add, validate := steps[0].UpSQL(), steps[1].UpSQL()
 	for _, want := range []string{"SET LOCAL lock_timeout='2s'", "NOT VALID", "'identity.account.link-start'", "'identity.oauth.signin-start'", "DROP CONSTRAINT transactions_response_mode_form_post_check", `"identity_social".transactions`} {
@@ -345,7 +348,7 @@ func TestFormPostLinkMigrationSplitsValidationFromTheLockingStep(t *testing.T) {
 	if strings.Contains(add, "VALIDATE") || !strings.Contains(validate, "VALIDATE CONSTRAINT transactions_response_mode_form_post_link_check") || strings.Contains(validate, "DROP") {
 		t.Fatal("the steps do not split locking from validation")
 	}
-	for name, source := range map[string]FormPostLinkMigrationSource{"no version": {Schema: "identity_social"}, "bad schema": {Schema: "bad-schema", Version: 1}, "no room for the second step": {Schema: "identity_social", Version: migrations.Version(math.MaxInt64)}} {
+	for name, source := range map[string]FormPostLinkMigrationSource{"no version": {Schema: "identity_social"}, "bad schema": {Schema: "bad-schema", Version: 1}, "no room for the second step": {Schema: "identity_social", Version: migrations.Version(math.MaxInt64)}, "no room for the cutover": {Schema: "identity_social", Version: migrations.Version(math.MaxInt64 - 1)}} {
 		if _, err := source.Load(context.Background()); err == nil {
 			t.Fatalf("%s accepted", name)
 		}

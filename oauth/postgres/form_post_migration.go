@@ -72,8 +72,11 @@ ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode
 // Version adds the wider replacement constraint NOT VALID, skipping the scan,
 // and drops the signin-only form_post constraint, each under a bounded lock;
 // Version+1 validates existing rows under a lock that admits reads and
-// writes. Existing rows satisfy the wider constraint, and code that predates
-// the expansion never writes a form_post link row. No down SQL.
+// writes; Version+2 renames the validated constraint back to the canonical
+// transactions_response_mode_form_post_check, which readiness guards name,
+// under a brief bounded lock. Existing rows satisfy the wider constraint, and
+// code that predates the expansion never writes a form_post link row. No down
+// SQL.
 type FormPostLinkMigrationSource struct {
 	Schema  string
 	Version migrations.Version
@@ -84,7 +87,7 @@ var _ migrations.Source = FormPostLinkMigrationSource{}
 // Load returns both expansion steps without IO. An invalid schema or version,
 // a nil context or cancellation return no partial history.
 func (s FormPostLinkMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
-	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
+	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64-1) {
 		return nil, identity.InvalidInputError{Field: "oauth_form_post_link_migration"}
 	}
 	if err := identity.CallerCause(ctx); err != nil {
@@ -99,7 +102,11 @@ func (s FormPostLinkMigrationSource) Load(ctx context.Context) ([]migrations.Mig
 	if err != nil {
 		return nil, identity.UnavailableError{}
 	}
-	return []migrations.Migration{add, validate}, nil
+	rename, err := migrations.NewMigration(s.Version+2, "identity_oauth_form_post_link_response_mode_cutover", migrations.TransactionModeDefault, strings.ReplaceAll(formPostLinkResponseModeCutover, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{add, validate, rename}, nil
 }
 
 // form_post is admitted for existing-account signin and explicit linking;
@@ -110,3 +117,8 @@ ALTER TABLE @schema@.transactions DROP CONSTRAINT transactions_response_mode_for
 
 const formPostLinkResponseModeValidate = `SET LOCAL lock_timeout='2s';
 ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode_form_post_link_check;`
+
+// The cutover restores the canonical constraint name readiness and catalog
+// guards require; RENAME CONSTRAINT changes only the catalog entry.
+const formPostLinkResponseModeCutover = `SET LOCAL lock_timeout='2s';
+ALTER TABLE @schema@.transactions RENAME CONSTRAINT transactions_response_mode_form_post_link_check TO transactions_response_mode_form_post_check;`
