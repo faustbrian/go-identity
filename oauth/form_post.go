@@ -230,10 +230,18 @@ type FormPostLinkCompleteRequest struct {
 	Origin, Network string
 }
 
+// MaxFormPostLinkResultBytes bounds a sealed form_post link result's text
+// form. The result travels from the form-post callback to the ordinary
+// callback in one cookie; with its cookie name this fits the 3800 bytes a
+// browser cookie and the transport's decoder carry. SealFormPostLinkResult
+// refuses a form whose result would exceed it before recording the receipt,
+// so an oversized form never spends its transaction.
+const MaxFormPostLinkResultBytes = 3755
+
 // Validate requires a bounded sealed result, the provider and a canonical
 // session bearer with bounded browser attribution, without IO.
 func (r FormPostLinkCompleteRequest) Validate() error {
-	if len(r.Result) == 0 || len(r.Result) > MaxEncryptedIdentityResultBytes || r.Provider == "" {
+	if len(r.Result) == 0 || len(r.Result) > MaxFormPostLinkResultBytes || r.Provider == "" {
 		return failure(InvalidInput, nil)
 	}
 	return validateRPBrowser(r.TenantID, r.Session, r.Origin, r.Network)
@@ -258,8 +266,9 @@ func (FormPostLinkCompleteRequest) MarshalText() ([]byte, error) { return nil, f
 // compare-and-set, so the correlation is one-use and a second callback for
 // the transaction is refused; it writes no identity, session, account or
 // link state, exchanges nothing, and seals the exact raw form body with the
-// transaction, the link purpose and a short expiry. A signin transaction is
-// refused. CompleteFormPostLink runs
+// transaction, the link purpose and a short expiry. A result longer than
+// MaxFormPostLinkResultBytes is refused before the receipt is recorded. A
+// signin transaction is refused. CompleteFormPostLink runs
 // at the ordinary callback with the signed-in session and completes the link
 // through the same path as a query callback: the session must own the
 // transaction, the commit fences it, and the sealed result is spent with the

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `MaxFormPostLinkResultBytes` (3755). `FormPostLinkCompleteRequest`
+  refuses a longer result, and `FormPostLink.SealFormPostLinkResult` must
+  refuse a form whose result would exceed it before recording the receipt,
+  so the result fits the single cookie that carries it.
+
 - `FormPostLink` gains `FormPostLinkCallbackRateSource`, so the transport
   charges the unauthenticated cross-site form_post link POST to the
   provider and transaction budgets before sealing, as it does for form_post

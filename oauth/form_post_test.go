@@ -471,10 +471,15 @@ func TestFormPostLinkRequestShapes(t *testing.T) {
 	if _, err := complete.MarshalText(); err == nil {
 		t.Fatal("form_post link completion marshalled to text")
 	}
+	atBound := complete
+	atBound.Result = oauth.EncryptedIdentityResult(strings.Repeat("A", oauth.MaxFormPostLinkResultBytes))
+	if err := atBound.Validate(); err != nil {
+		t.Fatal("a result at the cookie bound was refused", err)
+	}
 	for name, change := range map[string]func(*oauth.FormPostLinkCompleteRequest){
 		"no result": func(r *oauth.FormPostLinkCompleteRequest) { r.Result = "" },
-		"huge result": func(r *oauth.FormPostLinkCompleteRequest) {
-			r.Result = oauth.EncryptedIdentityResult(strings.Repeat("A", oauth.MaxEncryptedIdentityResultBytes+1))
+		"result over the cookie bound": func(r *oauth.FormPostLinkCompleteRequest) {
+			r.Result = oauth.EncryptedIdentityResult(strings.Repeat("A", oauth.MaxFormPostLinkResultBytes+1))
 		},
 		"no provider": func(r *oauth.FormPostLinkCompleteRequest) { r.Provider = "" },
 		"no session":  func(r *oauth.FormPostLinkCompleteRequest) { r.Session = auth.BearerCredential{} },
