@@ -63,6 +63,28 @@ func (p *rpLinkPhase) GenerateAccountLinkPreparation(ctx context.Context, comman
 	if err != nil {
 		return nil, err
 	}
+	// A form_post link carries a front-channel ID token: it is proved after
+	// the one-use state reservation and before the code is exchanged, and an
+	// unproven token ends the transaction as a definite provider refusal.
+	var front oauth.ProviderIdentity
+	formPost := flow.Provider.ResponseMode == "form_post"
+	if formPost != p.callback.FormPost() {
+		return nil, identity.ForbiddenError{}
+	}
+	if formPost {
+		frontChannel, ok := provider.(formPostVerifier)
+		if !ok {
+			return nil, identity.ForbiddenError{}
+		}
+		front, err = frontChannel.VerifyFormPostIDToken(ctx, p.callback, flow.Nonce, flow.IssuedAt)
+		if err != nil {
+			var native *oauth.Error
+			if identity.CallerCause(ctx) == nil && errors.As(err, &native) && (native.Kind() == oauth.InvalidProof || native.Kind() == oauth.InvalidInput) {
+				return p.sealProviderRefusal(ctx, command, generation)
+			}
+			return nil, err
+		}
+	}
 	result, err := provider.Exchange(ctx, input, verifier, protocolNonce(flow.Provider, flow.Nonce))
 	defer result.Tokens.Destroy()
 	if err != nil {
@@ -78,6 +100,10 @@ func (p *rpLinkPhase) GenerateAccountLinkPreparation(ctx context.Context, comman
 	verified := result.Identity
 	if verified.ProviderID() != spec.ProviderID || verified.Issuer() != flow.Provider.Issuer || verified.Subject() == "" || !verified.EvidenceExpiresAt().After(now) {
 		return nil, identity.ForbiddenError{}
+	}
+	// The exchanged proof must name the same subject the front channel did.
+	if formPost && (front.Subject() == "" || verified.Subject() != front.Subject() || verified.Issuer() != front.Issuer()) {
+		return p.sealProviderRefusal(ctx, command, generation)
 	}
 	account := identity.Account{ID: identity.AccountID(spec.Binding.RecordID), TenantID: spec.Binding.TenantID, UserID: spec.Binding.UserID, Provider: verified.ProviderID(), Issuer: verified.Issuer(), Subject: verified.Subject(), Version: 1}
 	state, err := p.service.directory.GetAccountLinkState(ctx, identity.AccountLinkQuery{Mode: identity.AccountLinkExplicit, Account: account})

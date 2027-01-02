@@ -333,7 +333,8 @@ func (rpSealedVerifier) MarshalJSON() ([]byte, error) { return nil, errRPVerifie
 func (rpSealedVerifier) MarshalText() ([]byte, error) { return nil, errRPVerifier }
 
 // rpResponseMode admits the query mode for every RP operation and form_post
-// only for existing-account signin, the one callback that consumes it.
+// for existing-account signin and explicit linking, the callbacks that
+// consume it.
 func rpResponseMode(mode, operation string) bool {
-	return mode == "query" || mode == "form_post" && operation == "identity.oauth.signin-start"
+	return mode == "query" || mode == "form_post" && (operation == "identity.oauth.signin-start" || operation == "identity.account.link-start")
 }

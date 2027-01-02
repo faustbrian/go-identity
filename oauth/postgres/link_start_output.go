@@ -532,5 +532,9 @@ func (p *rpStartPhase) committedRedirect(ctx context.Context) (oauth.LinkStartRe
 	if err != nil {
 		return result, identity.UnavailableError{}
 	}
-	return oauth.LinkStartResult{RedirectURI: *redirect, TransactionID: b.RecordID, ExpiresAt: retained.ExpiresAt}, nil
+	out := oauth.LinkStartResult{RedirectURI: *redirect, TransactionID: b.RecordID, ExpiresAt: retained.ExpiresAt}
+	if profile.ResponseMode == "form_post" {
+		out.FormPostCorrelation = p.service.formPostLinkCorrelation(b.TenantID, b.RecordID, stateDigest)
+	}
+	return out, nil
 }

@@ -24,6 +24,10 @@ type rpLinkPhase struct {
 	input       [32]byte
 	declaration kernel.CommandPlan
 	token       *oauth.TokenCredential
+	// callback is the reparsed form_post callback of a form_post link's
+	// second step, whose front-channel ID token is proved before the code is
+	// exchanged; it is borrowed for the bounded call and zero otherwise.
+	callback oauth.Callback
 }
 
 var _ kernel.AccountLinkPreparationContributor = (*rpLinkPhase)(nil)

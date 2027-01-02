@@ -55,7 +55,7 @@ func (f *rpCallbackFlow) destroyWith(ctx context.Context) {
 // status are read or written here. The original command journal remains the
 // authority for whether generation may run, must resume, or is terminal.
 func (s *LinkService) loadRPLinkCallback(ctx context.Context, r oauth.CallbackRequest) (out rpCallbackFlow, err error) {
-	if ctx == nil || s == nil || s.pool == nil || s.pool.Raw() == nil || s.config == nil || r.Validate() != nil {
+	if ctx == nil || s == nil || s.pool == nil || s.pool.Raw() == nil || s.config == nil || validLinkCallbackRequest(r) != nil {
 		return out, identity.InvalidInputError{Field: "oauth_callback_input"}
 	}
 	if err := identity.CallerCause(ctx); err != nil {
@@ -109,13 +109,20 @@ func (s *LinkService) loadRPLinkCallback(ctx context.Context, r oauth.CallbackRe
 	}
 	// Match retained key/digest PAIRS, never their independent Cartesian sets.
 	// A second row is ambiguity, not permission to choose a convenient match.
+	// A form_post link completes only the transaction whose one-use
+	// form_post callback receipt was recorded; the receipt column exists only
+	// where form_post linking is installed, so query links never name it.
+	mode := "AND t.response_mode='query'"
+	if r.Callback.FormPost() {
+		mode = "AND t.response_mode='form_post' AND t.form_post_received_at IS NOT NULL"
+	}
 	rows, err := s.pool.Raw().Query(ctx, `SELECT t.transaction_id,t.origin_command_id,t.user_id,t.session_id,t.session_version::text,
  t.pkce_key_version,t.pkce_commitment,t.pkce_ciphertext,t.state_proof_ciphertext,t.binding_ciphertext,
  t.state_key_version,t.state_digest,t.issued_at,t.expires_at,t.version::text,t.secrets_erased_at
  FROM `+rpQuotedSchema(c.Schema)+`.transactions t JOIN unnest($3::bigint[],$4::bytea[]) AS selected(key_version,digest)
  ON t.state_key_version=selected.key_version AND t.state_digest=selected.digest
  WHERE t.tenant_id=$1 AND t.provider_id=$2 AND t.configuration_version=$5::numeric AND t.issuer=$6 AND t.client_id=$7
- AND t.redirect_uri=$8 AND t.response_mode='query' AND t.operation='identity.account.link-start'
+ AND t.redirect_uri=$8 `+mode+` AND t.operation='identity.account.link-start'
  AND t.user_id IS NOT NULL AND t.preauth_id IS NULL LIMIT 2`, string(r.TenantID), profile.ID, versions, digests, profile.Version, profile.Issuer, profile.ClientID, profile.RedirectURI)
 	if err != nil {
 		return out, identity.UnavailableError{}
@@ -210,7 +217,7 @@ func (s *LinkService) ownsSessionBearer(tenant identity.TenantID, bearer auth.Be
 // protected preparation and final link phase. In particular, no successful read
 // here can release PKCE or authorize another exchange after an unknown outcome.
 func (s *LinkService) authenticateRPCallback(ctx context.Context, r oauth.CallbackRequest, binding rpStartBinding, proofCiphertext []byte, now time.Time) (out rpCallbackFlow, err error) {
-	if ctx == nil || s == nil || s.config == nil || s.issuer == nil || r.Validate() != nil || !rpUTCTime(now) {
+	if ctx == nil || s == nil || s.config == nil || s.issuer == nil || validLinkCallbackRequest(r) != nil || !rpUTCTime(now) {
 		return out, identity.InvalidInputError{Field: "oauth_callback_input"}
 	}
 	if err := identity.CallerCause(ctx); err != nil {
@@ -317,4 +324,13 @@ func useRPCallbackState(ctx context.Context, callback oauth.Callback, consume fu
 		return callback.UseTokenState(ctx, consume)
 	}
 	return callback.UseDeniedState(ctx, consume)
+}
+
+// validLinkCallbackRequest validates an ordinary link callback, or the
+// reparsed form_post callback of a form_post link's second step.
+func validLinkCallbackRequest(r oauth.CallbackRequest) error {
+	if r.Callback.FormPost() {
+		return r.ValidateFormPostLink()
+	}
+	return r.Validate()
 }

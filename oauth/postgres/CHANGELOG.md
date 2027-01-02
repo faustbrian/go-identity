@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- `LinkService` links accounts through the form_post (Apple) profile and
+  implements `oauth.FormPostLink`. A redirect link-start accepts the
+  form_post profile and returns a correlation bound to the link transaction
+  and its state digest under its own derivation domain. The form-post step
+  proves it, records the one receipt by compare-and-set and seals the raw
+  form; the ordinary-callback step opens it with the signed-in session and
+  completes the link through the unchanged path, proving the front-channel
+  ID token before the exchange and requiring the same subject after it.
+  Requires `FormPostLinkMigrationSource` and
+  `FormPostLinkReceiptMigrationSource`.
+
 - Add `FormPostLinkReceiptMigrationSource`: the nullable
   `transactions.form_post_received_at` column, which records the one
   server-side receipt of a form_post link callback, and a constraint that

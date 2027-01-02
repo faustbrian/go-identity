@@ -21,12 +21,12 @@ import (
 	migrations "github.com/faustbrian/go-migrations/v3"
 )
 
-func TestFormPostResponseModeIsSigninOnly(t *testing.T) {
+func TestFormPostResponseModeIsSigninAndLinkOnly(t *testing.T) {
 	for _, operation := range []string{"identity.oauth.signin-start", "identity.account.link-start", "identity.oauth.reauthentication-start"} {
 		if !rpResponseMode("query", operation) {
 			t.Fatalf("query refused for %s", operation)
 		}
-		if rpResponseMode("form_post", operation) != (operation == "identity.oauth.signin-start") {
+		if rpResponseMode("form_post", operation) != (operation == "identity.oauth.signin-start" || operation == "identity.account.link-start") {
 			t.Fatalf("form_post admission wrong for %s", operation)
 		}
 	}
@@ -67,8 +67,8 @@ func formPostServiceProfile(p oauth.ProviderProfile) oauth.ProviderProfile {
 	return p
 }
 
-// A form_post provider is signin-only: token and popup starts and link
-// starts refuse it before any IO, while an ordinary start reaches IO.
+// A form_post provider refuses token and popup signin starts and token-mode
+// link starts before any IO, while an ordinary start reaches IO.
 func TestFormPostProviderRefusesOtherModes(t *testing.T) {
 	p := signinOutputFixture(t)
 	s := p.service
@@ -131,8 +131,14 @@ func TestFormPostProviderRefusesOtherModes(t *testing.T) {
 	if !link.validStartRequest(request, query) {
 		t.Fatal("control: a query link start was refused")
 	}
+	// v1 requires explicit linking for the Apple form_post profile: a
+	// redirect link start accepts it, a token-mode one never does.
+	if !link.validStartRequest(request, profile) {
+		t.Fatal("a redirect link start refused the form_post provider")
+	}
+	request.TokenMode = true
 	if link.validStartRequest(request, profile) {
-		t.Fatal("a link start accepted a form_post provider")
+		t.Fatal("a token-mode link start accepted a form_post provider")
 	}
 }
 

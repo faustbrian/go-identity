@@ -205,6 +205,9 @@ func (s *LinkService) link(ctx context.Context, r oauth.CallbackRequest, token *
 		return out, err
 	}
 	phase := &rpLinkPhase{service: s, flow: flow, original: original}
+	if r.Callback.FormPost() {
+		phase.callback = r.Callback
+	}
 	if token != nil {
 		phase.token = &token.credential
 	}
