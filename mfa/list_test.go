@@ -216,3 +216,21 @@ func TestFactorListProjectionJudgesDatabaseStampsAcrossClocks(t *testing.T) {
 		t.Fatal("database stamp beyond the stamp lead admitted")
 	}
 }
+
+// A device expiry inside year 9999 only in its own zone is year 10000 in UTC,
+// where the list is displayed. It is refused as invalid owner data instead of
+// failing to encode the whole list.
+func TestFactorListProjectionRefusesTimesOutsideUTCYears(t *testing.T) {
+	now := time.Date(2026, 10, 13, 1, 0, 0, 0, time.UTC)
+	query := FactorListQuery{TenantID: "tenant-a", UserID: "user-a"}
+	expires := time.Date(9999, 12, 31, 23, 0, 0, 0, time.FixedZone("west", -5*3600))
+	if expires.Year() != 9999 || expires.UTC().Year() != 10000 {
+		t.Fatal("fixture does not straddle the UTC year boundary")
+	}
+	snapshot := FactorListSnapshot{TenantID: query.TenantID, UserID: query.UserID, AuthorityVersion: 1,
+		TrustedDevices: []TrustedDeviceProjection{{ID: "AAAAAAAAAAAAAAAAAAAAAQ", Label: "Laptop", ExpiresAt: expires, Version: 1}}}
+	out, err := snapshot.Projection(query, now)
+	if !errors.As(err, new(identity.UnavailableError)) || len(out.TrustedDevices) != 0 {
+		t.Fatalf("err=%v devices=%d", err, len(out.TrustedDevices))
+	}
+}

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The factor list refuses, as invalid owner data, a factor or device time
+  whose UTC year falls outside 1 through 9999. Such a time, for example a
+  device expiry of 9999-12-31T23:00-05:00, passed in its own zone and then
+  made the HTTP list fail to encode.
+
 - Security-key step-up requests accept purpose identity.mfa.disable
   (`SecurityKeyDisablePurpose`). Like factor management, it binds exactly
   one factor through FactorID and no organization.

@@ -288,7 +288,12 @@ func listNil(value any) bool {
 	}
 	return false
 }
-func listTime(t time.Time) bool { return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999 }
+// listTime checks the UTC year: list times are displayed as UTC JSON, which
+// has no five-digit or negative year.
+func listTime(t time.Time) bool {
+	u := t.UTC()
+	return !t.IsZero() && u.Year() >= 1 && u.Year() <= 9999
+}
 func listLabel(s string) bool {
 	if len(s) > 128 || !utf8.ValidString(s) {
 		return false
