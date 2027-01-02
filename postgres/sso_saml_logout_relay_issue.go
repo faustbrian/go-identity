@@ -86,7 +86,7 @@ func samlLogoutRelayIssueFields(intent SSOSAMLLogoutRelayIssueIntent, preparing 
 }
 
 func validSAMLLogoutRelayInstant(at time.Time) bool {
-	return at.Location() == time.UTC && at.Unix() > 0 && at.Year() <= 9999 && at.Nanosecond() == 0
+	return at.Location() == time.UTC && at.Unix() > 0 && at.UTC().Year() <= 9999 && at.Nanosecond() == 0
 }
 
 func validSSOSAMLLogoutRelayIssueBinding(b identity.CommandBinding) bool {

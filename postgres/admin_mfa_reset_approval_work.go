@@ -147,7 +147,7 @@ func (o adminMFAResetApprovalWorkOriginal) validate(b identity.CommandBinding) b
 		return false
 	}
 	validTime := func(t time.Time) bool {
-		return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999 && t.Nanosecond()%1000 == 0
+		return !t.IsZero() && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999 && t.Nanosecond()%1000 == 0
 	}
 	return validTime(o.capturedAt) && validTime(o.validUntil) && o.capturedAt.Before(o.validUntil)
 }

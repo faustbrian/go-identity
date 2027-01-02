@@ -240,7 +240,7 @@ func readAccountMethods(ctx context.Context, tx pgx.Tx, tenant identity.TenantID
 		}
 		if expiry.Valid {
 			m.ExpiresAt = expiry.Time.UTC()
-			if expiry.InfinityModifier != pgtype.Finite || m.ExpiresAt.IsZero() || m.ExpiresAt.Year() < 1 || m.ExpiresAt.Year() > 9999 || m.ExpiresAt.Nanosecond()%1000 != 0 {
+			if expiry.InfinityModifier != pgtype.Finite || m.ExpiresAt.IsZero() || m.ExpiresAt.UTC().Year() < 1 || m.ExpiresAt.UTC().Year() > 9999 || m.ExpiresAt.Nanosecond()%1000 != 0 {
 				return nil, identity.UnavailableError{}
 			}
 		}

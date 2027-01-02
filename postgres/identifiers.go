@@ -106,7 +106,7 @@ func decodeIdentifierRow(q identity.IdentifierQuery, row identifierStorageRow) (
 	}
 	version, err := strconv.ParseUint(row.userVersion, 10, 64)
 	user := identity.User{ID: identity.UserID(row.user), TenantID: identity.TenantID(row.tenant), Status: identity.Status(row.status), Version: version}
-	if err != nil || strconv.FormatUint(version, 10) != row.userVersion || user.ID != q.UserID || user.Validate(q.TenantID) != nil || row.now.IsZero() || row.now.Year() < 1 || row.now.Year() > 9999 {
+	if err != nil || strconv.FormatUint(version, 10) != row.userVersion || user.ID != q.UserID || user.Validate(q.TenantID) != nil || row.now.IsZero() || row.now.UTC().Year() < 1 || row.now.UTC().Year() > 9999 {
 		return fail()
 	}
 	authority, err := strconv.ParseUint(row.authority, 10, 64)
