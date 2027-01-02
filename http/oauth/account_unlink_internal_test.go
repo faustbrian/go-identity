@@ -322,15 +322,13 @@ func TestAccountUnlinkFeatureRefusesIncompleteConfiguration(t *testing.T) {
 		"no policy":         func(c *AccountUnlinkConfig) { c.PolicyRevision = 0 },
 		"no clock":          func(c *AccountUnlinkConfig) { c.Now = nil },
 		"no csrf keys":      func(c *AccountUnlinkConfig) { c.CSRFKeys = nil },
-		"five csrf keys": func(c *AccountUnlinkConfig) {
-			c.CSRFKeys = append(c.CSRFKeys, c.CSRFKeys[0], c.CSRFKeys[0], c.CSRFKeys[0], c.CSRFKeys[0])
-		},
-		"repeated key": func(c *AccountUnlinkConfig) { c.CSRFKeys = append(c.CSRFKeys, c.CSRFKeys[0]) },
-		"zero key":     func(c *AccountUnlinkConfig) { c.CSRFKeys = []session.CSRFKey{{}} },
-		"no cookie":    func(c *AccountUnlinkConfig) { c.Cookie = session.CookiePolicy{} },
-		"no network":   func(c *AccountUnlinkConfig) { c.Network = identityhttp.NetworkConfig{} },
-		"no origin":    func(c *AccountUnlinkConfig) { c.Origin = "" },
-		"no duration":  func(c *AccountUnlinkConfig) { c.MaximumDuration = 0 },
+		"five csrf keys":    func(c *AccountUnlinkConfig) { c.CSRFKeys = distinctCSRFKeys(t, 5) },
+		"repeated key":      func(c *AccountUnlinkConfig) { c.CSRFKeys = append(c.CSRFKeys, c.CSRFKeys[0]) },
+		"zero key":          func(c *AccountUnlinkConfig) { c.CSRFKeys = []session.CSRFKey{{}} },
+		"no cookie":         func(c *AccountUnlinkConfig) { c.Cookie = session.CookiePolicy{} },
+		"no network":        func(c *AccountUnlinkConfig) { c.Network = identityhttp.NetworkConfig{} },
+		"no origin":         func(c *AccountUnlinkConfig) { c.Origin = "" },
+		"no duration":       func(c *AccountUnlinkConfig) { c.MaximumDuration = 0 },
 	} {
 		f := accountUnlinkFixture(t)
 		edit(&f.config)
@@ -338,4 +336,24 @@ func TestAccountUnlinkFeatureRefusesIncompleteConfiguration(t *testing.T) {
 			t.Fatal(name, "was admitted")
 		}
 	}
+	// The count bound admits exactly four distinct versions.
+	f := accountUnlinkFixture(t)
+	f.config.CSRFKeys = distinctCSRFKeys(t, 4)
+	if _, err := NewAccountUnlinkFeature(f.config); err != nil {
+		t.Fatal("four distinct CSRF key versions were refused", err)
+	}
+}
+
+// distinctCSRFKeys returns n keys with versions 1..n.
+func distinctCSRFKeys(t *testing.T, n int) []session.CSRFKey {
+	t.Helper()
+	keys := make([]session.CSRFKey, n)
+	for i := range keys {
+		key, err := session.NewCSRFKey(uint32(i+1), []byte(strings.Repeat(string(rune('e'+i)), 32)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys[i] = key
+	}
+	return keys
 }
