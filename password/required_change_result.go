@@ -39,7 +39,7 @@ func (RequiredPasswordChangeResult) LogValue() slog.Value {
 func (r SigninResult) validateRequiredPasswordChangeResult(q identity.RecoveryQuery, hasToken, hasCSRF bool) error {
 	i, c := r.Issuance, r.RequiredChange
 	_, err := identity.ParseCommandID(string(c.ID))
-	if err != nil || c.ID == q.CommandID || q.OperationID != "identity.password.signin" || q.UserID != "" || q.AnonymousFlowID == "" || r.Transport != CookieSignin || r.State != auth.SignInStateChallengeRequired || i.CommitOutcome != identity.CommitOutcomeCommitted || r.SessionID != "" || i.Session != (session.Session{}) || hasToken || hasCSRF || !emptySigninCookie(i.Cookie) || r.Challenge != (MFAChallengeResult{}) || c.ExpiresAt.Location() != time.UTC || c.ExpiresAt.Unix() <= 0 || c.ExpiresAt.Year() > 9999 || c.ExpiresAt.Nanosecond() != 0 || i.Replayed && c.Proof != (capability.Proof{}) {
+	if err != nil || c.ID == q.CommandID || q.OperationID != "identity.password.signin" || q.UserID != "" || q.AnonymousFlowID == "" || r.Transport != CookieSignin || r.State != auth.SignInStateChallengeRequired || i.CommitOutcome != identity.CommitOutcomeCommitted || r.SessionID != "" || i.Session != (session.Session{}) || hasToken || hasCSRF || !emptySigninCookie(i.Cookie) || r.Challenge != (MFAChallengeResult{}) || c.ExpiresAt.Location() != time.UTC || c.ExpiresAt.Unix() <= 0 || c.ExpiresAt.UTC().Year() > 9999 || c.ExpiresAt.Nanosecond() != 0 || i.Replayed && c.Proof != (capability.Proof{}) {
 		return ErrPasswordWork
 	}
 	return nil

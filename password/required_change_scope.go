@@ -77,7 +77,7 @@ func NewRequiredPasswordChangeScope(s RequiredPasswordChangeSpec) (RequiredPassw
 		}
 	}
 	for _, at := range []time.Time{s.IssuedAt, s.ExpiresAt} {
-		if at.Location() != time.UTC || at.Nanosecond() != 0 || at.Unix() <= 0 || at.Year() > 9999 {
+		if at.Location() != time.UTC || at.Nanosecond() != 0 || at.Unix() <= 0 || at.UTC().Year() > 9999 {
 			return RequiredPasswordChangeScope{}, ErrPasswordWork
 		}
 	}
