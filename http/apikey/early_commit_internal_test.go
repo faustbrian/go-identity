@@ -3,6 +3,7 @@ package apikeyhttp
 import (
 	"encoding/json"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,7 +18,13 @@ import (
 // carries, so a committed create is either delivered with its secret or not
 // claimed at all, and no planted redirect survives.
 func TestCreateEarlyCommitNeverClaimsAnUndeliveredKey(t *testing.T) {
-	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+	for _, tc := range []struct {
+		write deliverytest.Write
+		// flushErrorOnly serves through a writer that has FlushError but no
+		// http.Flusher, as a server's writer may.
+		flushErrorOnly bool
+	}{{deliverytest.Flush, false}, {deliverytest.Stream, false}, {deliverytest.FlushError, false}, {deliverytest.FlushError, true}} {
+		write := tc.write
 		f := newFixture(t)
 		generated, err := apikey.GenerateSecret()
 		if err != nil {
@@ -51,7 +58,11 @@ func TestCreateEarlyCommitNeverClaimsAnUndeliveredKey(t *testing.T) {
 			t.Fatal(err)
 		}
 		w := deliverytest.NewRecorder()
-		h.ServeHTTP(w, f.request("create", `{"name":"consumer key","permissions":["read"],"expiresAt":"2026-10-29T12:00:00Z"}`))
+		var target http.ResponseWriter = w
+		if tc.flushErrorOnly {
+			target = flushErrorOnlyWriter{w.ResponseRecorder}
+		}
+		h.ServeHTTP(target, f.request("create", `{"name":"consumer key","permissions":["read"],"expiresAt":"2026-10-29T12:00:00Z"}`))
 		var out commandResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
 			t.Fatal(write, "undecodable create response", err, w.Body.String())
@@ -77,3 +88,15 @@ func TestCreateEarlyCommitNeverClaimsAnUndeliveredKey(t *testing.T) {
 		}
 	}
 }
+
+// flushErrorOnlyWriter exposes FlushError without http.Flusher, as a
+// server's writer may (HTTPServer's did before 60a52340b). httpsnoop routes
+// FlushError through a Flush hook only when the writer also has Flush, so
+// behind this writer a guard sees a controller flush only in a FlushError
+// hook.
+type flushErrorOnlyWriter struct{ rec *httptest.ResponseRecorder }
+
+func (w flushErrorOnlyWriter) Header() http.Header         { return w.rec.Header() }
+func (w flushErrorOnlyWriter) Write(b []byte) (int, error) { return w.rec.Write(b) }
+func (w flushErrorOnlyWriter) WriteHeader(code int)        { w.rec.WriteHeader(code) }
+func (w flushErrorOnlyWriter) FlushError() error           { w.rec.Flush(); return nil }

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The API key response guard also hooks `FlushError`, so a flush through
+  `http.ResponseController` behind a writer with `FlushError` but no
+  `http.Flusher` no longer commits planted credential headers.
+
 - Every route, verification included, answers an exact retry of a command
   whose evidence was purged after its retry horizon
   (`apikey.ErrRetryHorizonExpired`) with a final `410`
