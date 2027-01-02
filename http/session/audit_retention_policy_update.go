@@ -312,7 +312,7 @@ func (h auditRetentionPolicyUpdateHandler) decode(r *http.Request) (AuditRetenti
 		return input, empty, identityhttp.DecodeError{}
 	}
 	effective, err := time.Parse(time.RFC3339Nano, boundary)
-	if err != nil || effective.IsZero() || effective.Year() < 1 || effective.Year() > 9999 || effective.Nanosecond()%1000 != 0 {
+	if err != nil || effective.IsZero() || effective.UTC().Year() < 1 || effective.UTC().Year() > 9999 || effective.Nanosecond()%1000 != 0 {
 		return input, empty, identityhttp.DecodeError{}
 	}
 	proof, _, err := identityhttp.DecodeCSRF(h.csrf, r, session.ParseCSRFToken)

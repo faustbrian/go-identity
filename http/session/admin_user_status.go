@@ -375,7 +375,7 @@ func (h adminStatusHandler) decode(r *http.Request) (AdminUserStatusInput, ident
 				return AdminUserStatusInput{}, empty, identityhttp.DecodeError{}
 			}
 			input.ExpiresAt, err = time.Parse(time.RFC3339Nano, instant)
-			if err != nil || input.ExpiresAt.IsZero() || input.ExpiresAt.Year() < 1 || input.ExpiresAt.Year() > 9999 || input.ExpiresAt.Nanosecond()%1000 != 0 {
+			if err != nil || input.ExpiresAt.IsZero() || input.ExpiresAt.UTC().Year() < 1 || input.ExpiresAt.UTC().Year() > 9999 || input.ExpiresAt.Nanosecond()%1000 != 0 {
 				return AdminUserStatusInput{}, empty, identityhttp.DecodeError{}
 			}
 		} else if len(fields) != 2 {

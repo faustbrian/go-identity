@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - Bearer authorization refuses, before revealing the continuation, an
   owner deadline whose UTC year falls outside 0 through 9999. Such a
   deadline passed in its own zone and then failed to encode after the
