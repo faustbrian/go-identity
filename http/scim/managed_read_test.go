@@ -379,8 +379,10 @@ func TestManagedReadFeatureSelectionAndBulkCoexist(t *testing.T) {
 }
 
 // FuzzManagedReadListCursor reaches the owner with exactly the cursors of
-// the native continuation shape, byte-exact, judged by the handler's own
-// rule; every other cursor is a 400 before the owner or rate limiter runs.
+// the native continuation shape, byte-exact; every other cursor is a 400
+// before the owner or rate limiter runs. The handler's own rule sorts the
+// cursors, and whatever reaches the owner is checked against the shape
+// independently of that rule.
 func FuzzManagedReadListCursor(f *testing.F) {
 	var native [55]byte
 	native[0] = 1
