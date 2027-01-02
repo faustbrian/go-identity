@@ -307,3 +307,41 @@ http/passkey/signup.go:newSignupHandler@50bced80+2#2bc439e7.2  genuine WebAuthn 
 http/passkey/session_update.go:sessionUpdateOptions@206eda08+2#2bc439e7  genuine WebAuthn options JSON is never empty and stays far under 262144 bytes: TransferJSON serializes bounded fields (go-webauthn state.go:195) and creation refuses more than 100 credential IDs or any over 1024 bytes (go-webauthn service.go:100-105, :122); re-audit on any go-webauthn bump (validIDs cap at the pinned version)
 http/passkey/session_deletion.go:sessionDeletionOptions@65e08b34+2#2bc439e7  genuine WebAuthn options JSON is never empty and stays far under 262144 bytes: TransferJSON serializes bounded fields (go-webauthn state.go:195) and creation refuses more than 100 credential IDs or any over 1024 bytes (go-webauthn service.go:100-105, :122); re-audit on any go-webauthn bump (validIDs cap at the pinned version)
 http/passkey/session_enrollment.go:sessionEnrollmentOptions@31dfa94e+2#2bc439e7  genuine WebAuthn options JSON is never empty and stays far under 262144 bytes: TransferJSON serializes bounded fields (go-webauthn state.go:195) and creation refuses more than 100 credential IDs or any over 1024 bytes (go-webauthn service.go:100-105, :122); re-audit on any go-webauthn bump (validIDs cap at the pinned version)
+oauth/apple_credential.go:AppleCredentialVerifier.Verify@193db4da+2#7099c6a8.1  authoidc.NewWithKeySet over the configuration NewAppleCredentialVerifier already validated with the same key set cannot fail
+oauth/callback_query.go:queryErrorURI@1fea9ff9+2#76c74af9.3  url.Parse just above refuses an incomplete or non-hex percent escape, so the grammar loop never sees one
+oauth/callback_request.go:CallbackRequest.ValidateFormPostLink@ec7dd75d+2#93ad1245.2  ParseFormPostCallback yields exactly one success or denial variant, so Input and Denied never agree on a reparsed callback
+oauth/form_post.go:OIDCProvider.VerifyFormPostIDToken@e02edd47+2#a9275e2f.2  authoidc.NewWithKeySet over the configuration NewOIDCProvider already validated cannot fail
+oauth/google_credential.go:OIDCProvider.verifyGoogleCredential@40fe1e83+2#8af49247.5  a Google Accounts provider selects no claims, and the strict validator accepts only iat/exp inside validatedNumericDate range, so projection cannot fail
+oauth/google_credential.go:OIDCProvider.verifyGoogleCredential@40fe1e83+2#8af49247.1  googleoidc.NewGoogleAccountsWithKeySet over the configuration NewGoogleAccountsProvider already validated cannot fail
+oauth/link_request.go:ValidatedCallbackURL.URL@2730115b+2#a6600810  raw was accepted by NewValidatedCallbackURL, which parsed it with url.Parse, so parsing it again cannot fail
+oauth/oauth2_role_snapshot_response.go:OAuth2UserInfoProvider.projectUserInfoIdentity@b9b78d95+2#5331ed1c  the only caller, exchangeUserInfo, already refused a body over MaxResponseBytes or not valid UTF-8
+oauth/oauth2_userinfo.go:sameOAuth2Origin@1339486d+2#76c74af9.2  issuer passed httpsURL in oauth2QueryProfileValid before sameOAuth2Origin runs, so url.Parse cannot fail
+oauth/oauth2_userinfo.go:OAuth2UserInfoProvider.Exchange@cdc6d94e+4#cf6c388c  every panic in the exchange happens inside input.Use, which recovers it (oauth_callback_input.go:116-125); the secret clone is cleared by its own defer and tokens never leave, so this outer guard holds no custody
+oauth/oauth2_userinfo.go:OAuth2UserInfoProvider.Exchange@cdc6d94e+2#1ce74203  part of the outer recover guard above: unreachable because input.Use recovers first
+oauth/oauth2_userinfo.go:OAuth2UserInfoProvider.Exchange@cdc6d94e+1#81189c22  part of the outer recover guard above: unreachable because input.Use recovers first
+oauth/oauth2_userinfo.go:OAuth2UserInfoProvider.exchangeUserInfo@4c3cebd1+2#4504df20  http.NewRequestWithContext with a fixed method and the token endpoint validated at construction cannot fail
+oauth/oauth2_userinfo.go:OAuth2UserInfoProvider.exchangeUserInfo@4c3cebd1+2#b45ac007.4  http.NewRequestWithContext with a fixed method and the UserInfo endpoint validated at construction cannot fail
+oauth/oidc_claim_projection.go:projectValidatedOIDCClaims@d2139cda+2#5c016433.4  the payload is the strictly validated ID token JSON object, so a member name token after More cannot fail
+oauth/provider.go:NewOIDCProvider@6a2a6770+2#25305459.9  authoidc.NewWithKeySet is reached only after every validatorConfig input was validated above
+oauth/provider.go:NewGoogleAccountsProvider@f5338e27+3#ffd1502f  googleoidc.NewGoogleAccountsWithKeySet is reached only after NewOIDCProvider validated the same configuration and the Google issuer
+oauth/provider.go:OIDCProvider.exchange@fe1877a6+2#4504df20  http.NewRequestWithContext with a fixed method and the token endpoint validated at construction cannot fail
+oauth/provider.go:OIDCProvider.exchange@fe1877a6+2#212b47b7.1  googleoidc.NewGoogleAccountsWithKeySet over the configuration accepted at construction cannot fail
+oauth/provider.go:OIDCProvider.exchange@fe1877a6+2#212b47b7.2  authoidc.NewWithKeySet over the configuration accepted at construction cannot fail
+oauth/provider.go:OIDCProvider.exchange@fe1877a6+2#212b47b7.4  parsed.id has just passed strict signature and claim validation, so it is a well-formed compact JWT with a JSON payload
+oauth/proxy_oidc_evidence.go:ProxyOIDCEvidenceCodec.Seal@4e0ce4fb+2#db46154a  begin already required b.valid(), which includes Remember.Bindings, the only failing input of context
+oauth/proxy_oidc_evidence.go:ProxyOIDCEvidenceCodec.Seal@4e0ce4fb+2#02d98a3c.2  json.Marshal of the fixed profile struct cannot fail, and a subject of at most 255 visible bytes keeps it under proxyOIDCMaximumRecord
+oauth/proxy_oidc_evidence.go:ProxyOIDCEvidenceCodec.Open@b961f8fc+2#33c46d1c  begin already required b.valid(), which includes Remember.Bindings, the only failing input of context
+oauth/proxy_oidc_evidence.go:ProxyOIDCEvidenceBinding.context@9940e5a6+2#518abd17.1  every caller passes a binding that b.valid() accepted, which includes Remember.Bindings
+oauth/proxy_oidc_evidence.go:ProxyOIDCEvidenceBinding.context@9940e5a6+2#518abd17.2  json.Marshal of strings, integers, fixed-size arrays and times cannot fail
+oauth/proxy_oidc_exchange_provider.go:OIDCProxyExchange.disposeRefresh@9f229e76+2#ccb0f16b.2  http.NewRequestWithContext with a fixed method and the revocation endpoint validated at construction cannot fail
+oauth/refresh_custody.go:RefreshToken.use@0bb95f69+2#2a8e228c.1  both callers, refresh and Revoke, refuse a zero RefreshToken before borrowing it
+oauth/refresh.go:NewSharedOAuth2RefreshProvider@053c3d13+2#25305459.2  NewSharedOAuth2UserInfoProvider only ever builds a zero-policy provider with a client and a valid shared profile
+oauth/refresh.go:OAuth2UserInfoProvider.refreshTokens@703b6b29+2#3ca792fa  http.NewRequestWithContext with a fixed method and the token endpoint validated at construction cannot fail
+oauth/refresh.go:NewOAuth2RefreshProvider@9d323e27+2#25305459.3  NewOAuth2UserInfoProvider already required the profile to validate for its token policy
+oauth/response.go:readJSON@7f8e205a+2#bec17732.5  json.Decoder returns a syntax error rather than ending an object with anything but its closing brace after More is false
+oauth/response.go:readJSON@7f8e205a+2#bec17732.6  json.Decoder returns a syntax error rather than ending an array with anything but its closing bracket after More is false
+oauth/response.go:readJSON@7f8e205a+1#de9ffe74.7  json.Decoder never yields a closing delimiter where a value starts; it reports a syntax error instead
+oauth/response.go:readJSON@7f8e205a+1#de9ffe74.10  json.Decoder with UseNumber yields only delimiters, strings, json.Number, booleans and nil, all handled above
+oauth/revoke_refresh.go:OAuth2RefreshRevocationProvider.revoke@8b385a18+2#2a8e228c  http.NewRequestWithContext with a fixed method and the revocation endpoint validated at construction cannot fail
+oauth/signed_assertion.go:OIDCProvider.VerifySignedAssertion@8094e5d0+2#8af49247.1  authoidc.NewWithKeySet over the configuration accepted at construction cannot fail
+oauth/token_credential.go:OIDCProvider.VerifyTokenCredential@038fefb2+2#a9275e2f.2  authoidc.NewWithKeySet over the configuration accepted at construction cannot fail

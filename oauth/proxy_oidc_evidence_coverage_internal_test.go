@@ -48,6 +48,12 @@ func TestProxyOIDCEvidenceRefusesABindingThatExpiresMidOperation(t *testing.T) {
 	if _, err := codec.Seal(t.Context(), binding, profile); !isKind(err, Unavailable) {
 		t.Fatal("a seal that outlived its binding was returned", err)
 	}
+	// Expiry after the envelope was produced but before the wire is
+	// returned is refused too.
+	codec.clock = &proxyOIDCSteppingClock{points: []time.Time{clock.now, clock.now, late}}
+	if _, err := codec.Seal(t.Context(), binding, profile); !isKind(err, Unavailable) {
+		t.Fatal("a sealed wire that outlived its binding was returned", err)
+	}
 	codec.clock = &proxyOIDCSteppingClock{points: []time.Time{clock.now, late}}
 	if _, err := codec.Open(t.Context(), binding, wire); !isKind(err, InvalidProof) {
 		t.Fatal("an open that outlived its binding was returned", err)

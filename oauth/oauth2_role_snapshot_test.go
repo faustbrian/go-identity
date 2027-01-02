@@ -219,6 +219,12 @@ func TestOAuth2RoleSnapshotPublicConstructorRetainsPolicyWithoutLegacyProfileCha
 	if provider, err := NewSharedOAuth2UserInfoProviderWithRoleSnapshot(config, nil, policy); err == nil || provider != nil {
 		t.Fatal("snapshot time was configured as stable subject")
 	}
+	// A valid selection over a provider configuration the shared constructor
+	// refuses is refused too.
+	config.SubjectClaim, config.TokenEndpoint = "sub", "https://other.example/token"
+	if provider, err := NewSharedOAuth2UserInfoProviderWithRoleSnapshot(config, nil, policy); err == nil || provider != nil {
+		t.Fatal("a valid selection adopted an invalid provider configuration")
+	}
 }
 
 func TestOAuth2RoleSnapshotPositiveTimestampBoundaryAndRedaction(t *testing.T) {

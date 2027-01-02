@@ -100,3 +100,25 @@ func TestValidateFormPostCallbackRefusesQueryProfiles(t *testing.T) {
 		t.Fatal("a form_post profile was refused", err)
 	}
 }
+
+// A valid claim selection over a provider configuration the OIDC
+// constructor refuses is refused too.
+func TestOIDCProviderWithClaimsRefusesAnInvalidProvider(t *testing.T) {
+	if p, err := oauth.NewOIDCProviderWithClaims(oauth.OIDCConfig{}, oauth.OIDCClaimProjectionConfig{Names: []string{"email"}}); err == nil || p != nil {
+		t.Fatal("a valid selection adopted an invalid provider configuration")
+	}
+}
+
+// A distinct-route OAuth2 callback carries its immutable UserInfo facts.
+func TestOAuth2CallbackCarriesItsDetails(t *testing.T) {
+	p, err := oauth.NewOAuth2UserInfoProvider(oauth2SecurityConfig("https://gitlab.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	cb := oauth2SecurityCallback(t, p.OAuth2Profile())
+	defer cb.Destroy()
+	if details, ok := cb.OAuth2Details(); !ok || details.UserInfoEndpoint != "https://gitlab.example/api/v4/user" {
+		t.Fatal("the distinct-route callback lost its UserInfo facts", details)
+	}
+}

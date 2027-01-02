@@ -71,3 +71,23 @@ func TestVerifySignedAssertionRefusals(t *testing.T) {
 		t.Fatal("a closed provider verified an assertion", err)
 	}
 }
+
+// A selected claim whose verified value the projection does not support
+// refuses the whole assertion.
+func TestVerifySignedAssertionRefusesAnUnsupportedSelectedClaim(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := oauth.NewOIDCProviderWithClaims(providerConfig(t, "https://token.example/token", nil, key), oauth.OIDCClaimProjectionConfig{Names: []string{"email"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer p.Close()
+	claims := oidcClaims()
+	claims["email"] = map[string]any{"nested": true}
+	got, err := p.VerifySignedAssertion(t.Context(), oauth.SignedAssertion{IDToken: []byte(esToken(t, key, claims))}, oauth.SignedAssertionNonce{OriginalNonce: testNonce})
+	if oidcKind(err) != oauth.InvalidProof || got.Subject() != "" {
+		t.Fatal("an unsupported selected claim was projected", err)
+	}
+}
