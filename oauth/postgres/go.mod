@@ -17,7 +17,7 @@ require (
 	github.com/faustbrian/go-identity/email v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261229184628-ebaa01927b82
 	github.com/faustbrian/go-identity/mfa/postgres v0.0.0-20261230063113-0e22bec5f2ed
-	github.com/faustbrian/go-identity/oauth v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/oauth v0.0.0-20270102045527-3d9ac042c55e
 	github.com/faustbrian/go-identity/oauth/onetap v0.0.0-20261220074124-181bb82df2ca
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/password v0.0.0-20261224102124-005d42d2f148
