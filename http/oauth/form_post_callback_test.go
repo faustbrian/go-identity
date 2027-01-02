@@ -210,3 +210,45 @@ func TestFormPostCallbackRefusesAnOpaqueSender(t *testing.T) {
 		t.Fatal("an Origin: null sender reached completion", w.Code)
 	}
 }
+
+// With MFAHandoff, a form_post signin's MFA challenge redirects to its
+// callback with the continuation and hands the bearer over only in the
+// handoff cookie, spending the correlation cookie; without it the challenge
+// is refused and nothing is handed over.
+func TestFormPostCallbackHandsOffTheMFAChallenge(t *testing.T) {
+	config, owner, _ := formPostFixture(t)
+	config.FormPostCallback.MFAHandoff = true
+	challenge, wire := signinTokenMFAChallenge(t, config.FormPostCallback.Now(), config.FormPostCallback.CallbackAllowlist[0], true)
+	owner.result = oauth.SigninCallbackResult{MFA: &challenge}
+	w := serveFormPost(t, config, formPostRequest(t, formPostSuccess(), nil))
+	location, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusSeeOther || err != nil || location.Query().Get("status") != "mfa_required" || location.Query().Get("challengeID") != "AwMDAwMDAwMDAwMDAwMDAw" || strings.Contains(location.String(), wire) || strings.Contains(w.Body.String(), wire) {
+		t.Fatal("the form_post MFA challenge was not handed off", w.Code, w.Header().Get("Location"))
+	}
+	handedOff, spent := false, false
+	for _, cookie := range w.Result().Cookies() {
+		switch {
+		case cookie.Name == oauthhttp.MFAHandoffCookie:
+			handedOff = cookie.Value == wire && cookie.Path == oauthhttp.MFAHandoffPath && cookie.Secure && cookie.HttpOnly && cookie.SameSite == http.SameSiteLaxMode && cookie.MaxAge > 0
+		case cookie.Path == "/v1/oauth/callback/form-post" && cookie.Value == "":
+			spent = true
+		default:
+			t.Fatal("the form_post handoff issued another cookie", cookie.Name)
+		}
+	}
+	if !handedOff || !spent {
+		t.Fatal("form_post handoff cookies", handedOff, spent)
+	}
+	unselected, unselectedOwner, _ := formPostFixture(t)
+	fresh, freshWire := signinTokenMFAChallenge(t, unselected.FormPostCallback.Now(), unselected.FormPostCallback.CallbackAllowlist[0], true)
+	unselectedOwner.result = oauth.SigninCallbackResult{MFA: &fresh}
+	w = serveFormPost(t, unselected, formPostRequest(t, formPostSuccess(), nil))
+	if w.Code == http.StatusSeeOther || strings.Contains(w.Header().Get("Location"), "mfa_required") || strings.Contains(w.Body.String(), freshWire) {
+		t.Fatal("an unselected form_post MFA handoff was delivered", w.Code)
+	}
+	for _, cookie := range w.Result().Cookies() {
+		if cookie.Name == oauthhttp.MFAHandoffCookie {
+			t.Fatal("an unselected form_post MFA handoff set its cookie")
+		}
+	}
+}
