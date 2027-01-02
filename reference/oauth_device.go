@@ -106,7 +106,7 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	invalid := identity.InvalidInputError{Field: "reference_oauth_device"}
 	p := c.OAuthDevice
 	keys, ok := d.EnvelopeKeys.(*keyring.Provider)
-	if !ok || keys == nil || sessions == nil || c.PasswordSignin.MFA != nil || len(c.Session.CSRFKeys) == 0 {
+	if !ok || keys == nil || sessions == nil || len(c.Session.CSRFKeys) == 0 {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_password_profile"}
 	}
 	if d.PostgreSQL.Raw().Config().ConnConfig.RuntimeParams["search_path"] != "public" {
@@ -181,7 +181,9 @@ func (s *storeState) composeOAuthDevice(c StoreConfiguration, d ReferenceDepende
 	}
 	// Use the same primary profile as sign-out; never pass the general-purpose
 	// multi-profile reader or its optional positive cache to device review.
-	primarySessions, err := sessionpg.NewSessionService(d.PostgreSQL, profile)
+	// The reader is the issuers' shared one, so a password/MFA graph reads
+	// browsers exactly as the confidential OIDC issuer does.
+	primarySessions, err := issuerBrowserSessions(c, d, profile)
 	if err != nil {
 		return nil, identity.InvalidInputError{Field: "reference_oauth_device_password_profile"}
 	}

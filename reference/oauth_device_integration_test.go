@@ -738,3 +738,213 @@ func proveReferenceConfidentialDeviceAuthorizationToolkitHTTP(t *testing.T, ctx 
 		})
 	}
 }
+
+// TestReferencePostgresOAuthDeviceTOTPHTTPS proves the device flow from a
+// password/TOTP session: a browser awaiting its second factor can neither
+// review nor approve; approval and the issuing poll succeed; a live
+// recovery-code session cannot approve; a factor disabled between approval
+// and the poll stops the poll from issuing tokens; and disable revokes the
+// session, which can then no longer approve.
+func TestReferencePostgresOAuthDeviceTOTPHTTPS(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaEnrollment: true, passwordMFA: true, oauthDevice: true, oauthDeviceTOTP: true}, true)
+}
+
+func proveReferenceDeviceTOTPHTTPS(t *testing.T, ctx context.Context, client *http.Client, base, origin string, cookies []*http.Cookie, csrf string, recoveryLogin func() ([]*http.Cookie, string), disable func(), live func([]*http.Cookie) bool) {
+	t.Helper()
+	if len(cookies) != 1 || len(csrf) != 43 {
+		t.Fatal("password/TOTP sign-in omitted browser cookie or CSRF custody")
+	}
+	call := func(method, path, contentType, body string, browser []*http.Cookie, browserCSRF string) (int, map[string]json.RawMessage) {
+		t.Helper()
+		r, err := http.NewRequestWithContext(ctx, method, base+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if contentType != "" {
+			r.Header.Set("Content-Type", contentType)
+		}
+		if browserCSRF != "" {
+			r.Header.Set("Origin", origin)
+			r.Header.Set("X-CSRF-Token", browserCSRF)
+		}
+		for _, cookie := range browser {
+			r.AddCookie(cookie)
+		}
+		response, err := client.Do(r)
+		if err != nil {
+			t.Fatal("actual device HTTPS request failed")
+		}
+		defer response.Body.Close()
+		wire, err := io.ReadAll(io.LimitReader(response.Body, 16385))
+		if err != nil || len(wire) > 16384 || response.Header.Get("Cache-Control") != "no-store" || len(response.Cookies()) != 0 {
+			t.Fatal("device operation changed browser custody, cache policy or body bound")
+		}
+		var out map[string]json.RawMessage
+		if json.Unmarshal(wire, &out) != nil {
+			t.Fatal("invalid device JSON response", method, path, response.StatusCode)
+		}
+		return response.StatusCode, out
+	}
+	type issuedDevice struct {
+		code, user string
+		interval   time.Duration
+	}
+	issue := func() issuedDevice {
+		t.Helper()
+		form := url.Values{"client_id": {referenceDeviceClient}, "scope": {"identity:read"}, "resource": {"https://resource.example"}}
+		status, out := call(http.MethodPost, "/oauth2/device_authorization", "application/x-www-form-urlencoded", form.Encode(), nil, "")
+		var code, user string
+		var interval int
+		if status != http.StatusOK || json.Unmarshal(out["device_code"], &code) != nil || json.Unmarshal(out["user_code"], &user) != nil || json.Unmarshal(out["interval"], &interval) != nil || code == "" || user == "" || interval < 1 {
+			t.Fatal("device issuance failed", status)
+		}
+		return issuedDevice{code: code, user: user, interval: time.Duration(interval) * time.Second}
+	}
+	approve := func(d issuedDevice, browser []*http.Cookie, browserCSRF string) (int, string) {
+		t.Helper()
+		body, err := json.Marshal(map[string]string{"user_code": d.user, "confirmed_user_code": d.user})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, out := call(http.MethodPost, "/v1/oauth-server/device-approve", "application/json", string(body), browser, browserCSRF)
+		var state, code string
+		if status == http.StatusOK && (json.Unmarshal(out["state"], &state) != nil || state != "approved") {
+			t.Fatal("device approval answered 200 without approving")
+		}
+		if status != http.StatusOK && (len(out) != 1 || json.Unmarshal(out["error"], &code) != nil) {
+			t.Fatal("refused device approval disclosed private metadata", status)
+		}
+		return status, code
+	}
+	wait := func(d issuedDevice) {
+		t.Helper()
+		timer := time.NewTimer(d.interval + 200*time.Millisecond)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			t.Fatal("device journey expired before its poll interval")
+		case <-timer.C:
+		}
+	}
+	poll := func(d issuedDevice) (int, string, map[string]json.RawMessage) {
+		t.Helper()
+		form := url.Values{"client_id": {referenceDeviceClient}, "grant_type": {device.GrantType}, "device_code": {d.code}}
+		status, out := call(http.MethodPost, "/oauth2/token", "application/x-www-form-urlencoded", form.Encode(), nil, "")
+		var code string
+		if status != http.StatusOK && json.Unmarshal(out["error"], &code) != nil {
+			t.Fatal("refused device poll lacks a protocol error", status)
+		}
+		return status, code, out
+	}
+	// A browser that passed the password but not its second factor holds no
+	// session cookie, only its sign-in flow, so the device routes refuse it as
+	// a request missing its required session cookie (400 invalid_request,
+	// http/oauthserver device_consent.go), and its code stays pending.
+	pending := issue()
+	pendingCookies := referencePendingMFABrowser(t, ctx, client, base, origin)
+	if status, out := call(http.MethodGet, "/v1/oauth-server/device-inspect?"+(url.Values{"user_code": {pending.user}}).Encode(), "", "", pendingCookies, ""); status != http.StatusBadRequest || string(out["error"]) != `"invalid_request"` || len(out) != 1 {
+		t.Fatal("a browser awaiting its second factor was not refused device review as invalid_request", status)
+	}
+	if status, code := approve(pending, pendingCookies, csrf); status != http.StatusBadRequest || code != "invalid_request" {
+		t.Fatal("a browser awaiting its second factor was not refused device approval as invalid_request", status, code)
+	}
+	// The password/TOTP session approves, and the approved grant's poll issues
+	// tokens with the source factor fenced.
+	approved := issue()
+	if status, code := approve(approved, cookies, csrf); status != http.StatusOK {
+		t.Fatal("password/TOTP session could not approve a device code", status, code)
+	}
+	wait(approved)
+	if status, code, tokens := poll(approved); status != http.StatusOK || tokens["access_token"] == nil || tokens["refresh_token"] == nil {
+		t.Fatal("approved password/TOTP device grant did not issue tokens", status, code)
+	}
+	if status, code, _ := poll(pending); status != http.StatusBadRequest || code != "authorization_pending" {
+		t.Fatal("the pending-MFA browser's code left the pending state", status, code)
+	}
+	// A live recovery-code session never meets the issuer's factor policy.
+	refused := issue()
+	recoveryCookies, recoveryCSRF := recoveryLogin()
+	if !live(recoveryCookies) {
+		t.Fatal("recovery-code session is not live, so its refusal would prove nothing")
+	}
+	if status, code := approve(refused, recoveryCookies, recoveryCSRF); status != http.StatusBadRequest || code != "access_denied" {
+		t.Fatal("live recovery-code session was not refused device approval as access_denied", status, code)
+	}
+	// A factor disabled between approval and the poll: the issuing poll fences
+	// the source factor and answers access_denied. Without that fence the same
+	// poll issues tokens (the discriminating run with it removed).
+	fenced := issue()
+	if status, code := approve(fenced, cookies, csrf); status != http.StatusOK {
+		t.Fatal("password/TOTP session could not approve the second device code", status, code)
+	}
+	disable()
+	wait(fenced)
+	if status, code, out := poll(fenced); status != http.StatusBadRequest || code != "access_denied" || out["access_token"] != nil {
+		t.Fatal("device poll issued tokens or answered otherwise after the source factor was disabled", status, code)
+	}
+	// Disable also revokes the session itself, so a later approval from it is
+	// refused before the approval's factor fence: this proves revocation, not
+	// that fence, which is proven below Reference.
+	if live(cookies) {
+		t.Fatal("disable left the disabling session live; the refusal below would then prove the factor fence")
+	}
+	late := issue()
+	if status, code := approve(late, cookies, csrf); status != http.StatusBadRequest || code != "access_denied" {
+		t.Fatal("the revoked session was not refused device approval as access_denied", status, code)
+	}
+	wait(late)
+	if status, code, _ := poll(late); status != http.StatusBadRequest || code != "authorization_pending" {
+		t.Fatal("an unapproved device code left the pending state", status, code)
+	}
+}
+
+// referencePendingMFABrowser signs the graph's TOTP-enrolled user in with
+// their password only and returns the browser's cookies, which hold the
+// sign-in flow and no session: the sign-in stops at the MFA challenge.
+func referencePendingMFABrowser(t *testing.T, ctx context.Context, client *http.Client, base, origin string) []*http.Cookie {
+	t.Helper()
+	post := func(path string, body any, cookies []*http.Cookie) (*http.Response, []byte) {
+		t.Helper()
+		wire, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+path, strings.NewReader(string(wire)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Origin", origin)
+		for _, cookie := range cookies {
+			req.AddCookie(cookie)
+		}
+		response, err := client.Do(req)
+		if err != nil {
+			t.Fatal("pending-MFA sign-in transport unavailable")
+		}
+		defer response.Body.Close()
+		data, err := io.ReadAll(io.LimitReader(response.Body, 16<<10))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return response, data
+	}
+	response, data := post("/v1/session/preauth-issue", map[string]string{"method": "password"}, nil)
+	var flow struct {
+		Issued bool   `json:"issued"`
+		FlowID string `json:"flowID"`
+	}
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &flow) != nil || !flow.Issued {
+		t.Fatal("pending-MFA preauthentication unavailable", response.StatusCode)
+	}
+	cookies := response.Cookies()
+	response, data = post("/v1/password/signin", map[string]any{"flowID": flow.FlowID, "identifier": "registered@example.invalid", "password": "synthetic-registration-password", "callbackURL": origin + "/reset"}, cookies)
+	var challenge struct {
+		ChallengeRequired bool `json:"challengeRequired"`
+		SignedIn          bool `json:"signedIn"`
+	}
+	if response.StatusCode != http.StatusOK || json.Unmarshal(data, &challenge) != nil || !challenge.ChallengeRequired || challenge.SignedIn || len(response.Cookies()) != 0 || response.Header.Get("X-MFA-Token") == "" {
+		t.Fatal("password sign-in of a TOTP user did not stop at the MFA challenge", response.StatusCode)
+	}
+	return cookies
+}

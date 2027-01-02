@@ -744,22 +744,25 @@ type signupGraphExtensions struct {
 	sessionSelfRevokeSet                  bool
 	// enterpriseSessionRevokeAll runs the enterprise set row as revoke-all
 	// including the caller instead of revoke-other.
-	enterpriseSessionRevokeAll         bool
-	sessionCookieLabel                 bool
-	sessionCookieCompanion             *referenceCookieCompanionProof
-	deploymentAuthority                bool
-	sessionTransfer                    bool
-	bearerIssuance                     *referenceBearerIssuanceFixture
-	sessionAccountSets                 bool
-	sessionAccountSetToolkitBinary     string
-	oauthDevice                        bool
-	oauthDeviceTiming                  bool
-	oauthDeviceSubjectBound            bool
-	oauthDeviceConsentBound            bool
-	oauthDeviceConfidential            bool
-	oauthDeviceBasicToolkit            bool
-	oauthDeviceBaseInstalled           bool
-	oauthDeviceJWT                     bool
+	enterpriseSessionRevokeAll     bool
+	sessionCookieLabel             bool
+	sessionCookieCompanion         *referenceCookieCompanionProof
+	deploymentAuthority            bool
+	sessionTransfer                bool
+	bearerIssuance                 *referenceBearerIssuanceFixture
+	sessionAccountSets             bool
+	sessionAccountSetToolkitBinary string
+	oauthDevice                    bool
+	oauthDeviceTiming              bool
+	oauthDeviceSubjectBound        bool
+	oauthDeviceConsentBound        bool
+	oauthDeviceConfidential        bool
+	oauthDeviceBasicToolkit        bool
+	oauthDeviceBaseInstalled       bool
+	oauthDeviceJWT                 bool
+	// oauthDeviceTOTP proves the device flow from a password/TOTP session,
+	// with the session's factor fenced at approval and the issuing poll.
+	oauthDeviceTOTP                    bool
 	oauthConfidentialOIDC              bool
 	oauthConfidentialOIDCJWT           bool
 	oauthConfidentialOIDCHumanExchange bool
@@ -1478,7 +1481,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	// Removal journeys expect exactly one HIBP-screened password reset after
 	// the removal. The phone-removal stale-proof mode ends after its fresh
 	// removal, before any reset, so it expects none.
-	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !extensions.oauthConfidentialOIDCTOTP && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || extensions.oauthConfidentialOIDCTOTP || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" && extensions.phoneRemoval != "stale-proof")
+	configureReferencePasswordResetPolicy(t, &c, origin, f.pool, resetRiskVersion, !extensions.factorRemoval && !extensions.oauthConfidentialOIDCTOTP && !extensions.oauthDeviceTOTP && !mfaOTPRecovery && !extensions.emailRemoval && extensions.phoneRemoval == "" && !extensions.phoneChange && !extensions.passkeyDeletion, extensions.factorRemoval || extensions.oauthConfidentialOIDCTOTP || extensions.oauthDeviceTOTP || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion, extensions.factorRemovalReset || extensions.mfaOTPRemoval || extensions.emailRemoval || extensions.phoneRemoval != "" && extensions.phoneRemoval != "stale-proof")
 	if extensions.userAnonymization {
 		c.OTP.Store.UserPolicyNamespace = "identity-self"
 		c.OTP.Signin.Profile.PolicyNamespace = "identity-self"
@@ -2095,7 +2098,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 		c.Email.Addresses.AdministrativeAudit = &reference.EmailAddressAuditConfiguration{MaximumDuration: time.Second}
 		c.HTTPEmailAddresses = &reference.HTTPEmailAddressesConfiguration{Get: true, List: true, AdministrativeTargets: true}
 	}
-	if extensions.factorRemoval || extensions.oauthConfidentialOIDCTOTP || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs {
+	if extensions.factorRemoval || extensions.oauthConfidentialOIDCTOTP || extensions.oauthDeviceTOTP || mfaOTPRecovery || extensions.emailRemoval || extensions.phoneRemoval != "" || extensions.phoneChange || extensions.passkeyDeletion || extensions.resetCaptcha != nil || extensions.anonymizeQueuedResetDelivery || extensions.anonymizePasswordResetCompletionOutputs || extensions.anonymizePasswordResetRequestOutputs {
 		c.PasswordReset = selectedReset
 		c.PasswordReset.Native.Coordinator.QueryPolicy = c.OTP.Signin.Coordinator.QueryPolicy
 		c.PasswordReset.Native.Coordinator.AdmissionPolicy = c.OTP.Signin.Coordinator.QueryPolicy
@@ -2781,7 +2784,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.disable {
 		c.MFAEnrollment.Disable = &mfapg.DisableConfig{RecoveryPath: auth.RecoveryPathEmail, MaximumAge: time.Minute, PrimaryMaximumAge: 2 * time.Minute}
 	}
-	if extensions.oauthConfidentialOIDCTOTP {
+	if extensions.oauthConfidentialOIDCTOTP || extensions.oauthDeviceTOTP {
 		// The issuer proof disables the session's TOTP through the genuine
 		// step-up and disable owners, without entering their own journeys.
 		// PrimaryMaximumAge is the owner's maximum, 5 minutes; the native
@@ -3153,7 +3156,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	if extensions.impersonationTyped {
 		configureReferenceImpersonationTyped(t, &c, origin, impersonationTypedDisclosure)
 	}
-	if extensions.oauthConfidentialOIDCTOTP {
+	if extensions.oauthConfidentialOIDCTOTP || extensions.oauthDeviceTOTP {
 		// Recovery-code sign-in is composed beside TOTP, after password MFA
 		// created it, so the issuer's refusal of a recovery-code-completed
 		// session is proven in HTTPS.
@@ -8281,7 +8284,39 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 			proveReferenceBearerIssuanceUnselected(t, ctx, c, deps, config, workerConfigs, token)
 		}
 	}
-	if extensions.oauthDevice {
+	if extensions.oauthDeviceTOTP {
+		var recoveryCodes []string
+		f.afterRecoveryCodes = func(codes []string) { recoveryCodes = codes }
+		f.afterPasswordTOTPEnds = true
+		f.afterPasswordTOTP = func(factor mfa.FactorID, secret []byte, cookies []*http.Cookie, csrf string) {
+			recoveryLogin := func() ([]*http.Cookie, string) {
+				if len(recoveryCodes) == 0 {
+					t.Fatal("enrollment recovery codes were not captured")
+				}
+				_, bearer, recoveryCSRF := proveReplacementRecoveryLogin(t, ctx, features, client, network.URL, origin, recoveryCodes[0], true)
+				attrs, err := c.Session.Native.Cookie.DeletionAttributes()
+				if err != nil {
+					t.Fatal(err)
+				}
+				return []*http.Cookie{{Name: attrs.Name, Value: bearer}}, recoveryCSRF
+			}
+			// live reports whether the browser's session is still authenticated,
+			// so a later refusal can be attributed to the factor fence rather
+			// than to a revoked session.
+			live := func(browser []*http.Cookie) bool {
+				sessions, err := features.Sessions()
+				if err != nil {
+					t.Fatal(err)
+				}
+				observed, err := sessions.Get(ctx, session.GetRequest{TenantID: otpTenant, Credential: referenceSessionCredential(t, c, browser)})
+				return err == nil && observed.Authenticated
+			}
+			proveReferenceDeviceTOTPHTTPS(t, ctx, client, network.URL, origin, referenceSessionCookies(cookies), csrf, recoveryLogin, func() {
+				disableReferenceSessionTOTP(t, ctx, c, f, features, origin, factor, secret, cookies, csrf)
+			}, live)
+		}
+	}
+	if extensions.oauthDevice && !extensions.oauthDeviceTOTP {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), readSession func([]*http.Cookie) bool) {
 			if !readSession(cookies) {
 				t.Fatal("device browser lacks a genuine active password session")

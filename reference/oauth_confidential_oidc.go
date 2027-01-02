@@ -566,19 +566,7 @@ func (s *storeState) composeOAuthConfidentialOIDC(c StoreConfiguration, d Refere
 		}
 		return nil, identity.InvalidInputError{Field: "reference_oauth_confidential_oidc_store"}
 	}
-	var primary *session.SessionService
-	if c.PasswordSignin.MFA != nil {
-		// A password/MFA graph's browsers hold completed TOTP, OTP or
-		// security-key sessions; the issuer admits those beside single-factor
-		// ones and its store fences their factor.
-		admitted := profile.Profile
-		primary, err = sessionpg.NewSelectedSessionService(d.PostgreSQL, sessionpg.SelectedSessionServiceConfig{
-			Repository: profile.Repository, Validation: profile.Validation,
-			Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: sessionpg.SingleFactorSessionAdmissionConfig{Verified: &admitted}, MFAPassword: &admitted},
-		})
-	} else {
-		primary, err = sessionpg.NewSessionService(d.PostgreSQL, profile)
-	}
+	primary, err := issuerBrowserSessions(c, d, profile)
 	if err != nil {
 		return nil, invalid
 	}
@@ -837,4 +825,22 @@ func (a OAuthConfidentialOIDCAdministration) ActivateSigningKey(ctx context.Cont
 	}
 	defer done()
 	return a.state.features.oauthConfidentialOIDC.signing.Activate(work, kid)
+}
+
+// issuerBrowserSessions is the one browser session reader every Reference
+// OAuth issuer (confidential and public OIDC, and the device flow) hands its
+// root service. A password/MFA graph's browsers hold completed TOTP, OTP or
+// security-key sessions, so it selects the reader that admits those beside
+// single-factor ones; the issuer's store still fences their factor. There is
+// no fallback: if that reader cannot be built the issuer is not composed, and
+// a session the selected reader refuses is never re-read as single-factor.
+func issuerBrowserSessions(c StoreConfiguration, d ReferenceDependencies, profile sessionpg.SessionServiceConfig) (*session.SessionService, error) {
+	if c.PasswordSignin.MFA == nil {
+		return sessionpg.NewSessionService(d.PostgreSQL, profile)
+	}
+	admitted := profile.Profile
+	return sessionpg.NewSelectedSessionService(d.PostgreSQL, sessionpg.SelectedSessionServiceConfig{
+		Repository: profile.Repository, Validation: profile.Validation,
+		Admission: sessionpg.SelectedSessionAdmissionConfig{SingleFactor: sessionpg.SingleFactorSessionAdmissionConfig{Verified: &admitted}, MFAPassword: &admitted},
+	})
 }

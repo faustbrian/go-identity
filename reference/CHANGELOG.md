@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `OAuthDeviceConfiguration` composes beside password MFA: the device flow
+  reads browsers through the same MFA-capable session reader as the
+  confidential OIDC issuer, so a password session completed with TOTP, OTP
+  or a security key can approve a device code and its approved grant's polls
+  issue tokens; a poll after that factor is disabled answers access_denied.
+  A recovery-code session is refused, and a browser still awaiting its
+  second factor holds no session and is refused as invalid_request.
+  The Reference pins go-oauth-server/postgres d49570b.
+
 - A migration catalog that selects one ledger namespace twice is refused as
   `InvalidInputError{Field: "reference_migration_namespace"}`, and the native
   runner's `ErrInvalidConfig` maps to an incompatible apply with
