@@ -24,6 +24,10 @@ import (
 // continuation reads the current record once.
 func testActiveTOTPPrimaryCustody(t *testing.T, ctx context.Context, pool *database.Pool, config SessionServiceConfig, original session.Session, issuedToken session.Token) {
 	t.Helper()
+	// The source judges each read on the wall clock, so its reader takes the
+	// wall clock too, a fixed second behind: every read it accepts is then
+	// already current when the source checks it, with no waiting.
+	config.Validation.Clock = sessionReadClock(func() time.Time { return time.Now().Add(-time.Second) })
 	base, err := original.Bindings()
 	if err != nil {
 		t.Fatal(err)
