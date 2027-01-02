@@ -309,3 +309,18 @@ func (ctx *schemaGenerationCancelContext) Err() error {
 	}
 	return ctx.Context.Err()
 }
+
+// A duplicated ledger namespace is a configuration fault: generation returns
+// the catalog's typed refusal, never a retryable Unavailable.
+func TestReferenceSchemaGenerateKeepsCatalogConfigurationError(t *testing.T) {
+	owner := ModuleID("synthetic/owner")
+	stores := schemaGenerationStores(
+		migrationHistory{namespace: "identity_a", owners: map[migrations.Version]ModuleID{1: owner}},
+		migrationHistory{namespace: "identity_a", owners: map[migrations.Version]ModuleID{2: owner}},
+	)
+	_, err := stores.ReferenceSchemaGenerate(context.Background(), schemaGenerationRequest(owner, 1))
+	var invalid identity.InvalidInputError
+	if !errors.As(err, &invalid) || invalid.Field != "reference_migration_namespace" {
+		t.Fatal("schema generation did not keep the catalog configuration error", err)
+	}
+}

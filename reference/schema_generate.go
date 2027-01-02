@@ -68,7 +68,7 @@ func (s StoreSet) ReferenceSchemaGenerate(ctx context.Context, req ReferenceSche
 		if err := schemaGenerateContextError(ctx); err != nil {
 			return ReferenceSchemaGenerateResult{}, err
 		}
-		return ReferenceSchemaGenerateResult{}, identity.UnavailableError{}
+		return ReferenceSchemaGenerateResult{}, catalogFailure(ctx, err)
 	}
 	count, err := validateSchemaGeneration(ctx, catalog, targets)
 	if err != nil {
