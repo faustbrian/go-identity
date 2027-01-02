@@ -175,11 +175,7 @@ func NewDeletionHandler(c DeletionConfig) (http.Handler, error) {
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			token, err := session.ParseToken(bearer.Token())
-			if err != nil {
-				return s, identityhttp.ErrInvalidInput
-			}
-			credential, err := session.NewCredential(session.CredentialCookie, token)
+			credential, err := session.ParseCredential(session.CredentialCookie, bearer.Token())
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}

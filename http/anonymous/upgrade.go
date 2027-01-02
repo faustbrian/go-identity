@@ -62,14 +62,17 @@ type UpgradeResponse struct {
 	Error         string           `json:"error,omitempty"`
 }
 type upgradeState struct {
-	facts     identityhttp.NetworkFacts
-	request   anonymous.UpgradeRequest
-	target    session.GetResult
-	device    session.BrowserDevice
-	guestID   identity.UserID
-	version   uint64
-	proofID   auth.ProofID
-	conflicts []anonymous.Conflict
+	facts   identityhttp.NetworkFacts
+	request anonymous.UpgradeRequest
+	// targetCredential is the permanent cookie Decode parsed, so
+	// Authenticate reads the same credential without parsing it again.
+	targetCredential session.Credential
+	target           session.GetResult
+	device           session.BrowserDevice
+	guestID          identity.UserID
+	version          uint64
+	proofID          auth.ProofID
+	conflicts        []anonymous.Conflict
 }
 
 // NewUpgradeHandler selects POST /v1/anonymous/upgrade only. Exactly one
@@ -186,15 +189,12 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			guestToken, err := session.ParseToken(guestBearer.Token())
+			guestCredential, err := session.ParseCredential(session.CredentialCookie, guestBearer.Token())
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			guestCredential, err := session.NewCredential(session.CredentialCookie, guestToken)
+			s.targetCredential, err = session.ParseCredential(session.CredentialCookie, targetBearer.Token())
 			if err != nil {
-				return s, identityhttp.ErrInvalidInput
-			}
-			if _, err := session.ParseToken(targetBearer.Token()); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			guestCSRF, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
@@ -271,15 +271,8 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			return s, nil
 		},
 		Authenticate: func(r *http.Request, s upgradeState) (upgradeState, error) {
-			token, err := session.ParseToken(s.request.TargetSession.Token())
-			if err != nil {
-				return s, identityhttp.ErrInvalidInput
-			}
-			credential, err := session.NewCredential(session.CredentialCookie, token)
-			if err != nil {
-				return s, identityhttp.ErrInvalidInput
-			}
-			s.target, err = c.Sessions.Get(r.Context(), session.GetRequest{TenantID: s.request.TenantID, Credential: credential})
+			var err error
+			s.target, err = c.Sessions.Get(r.Context(), session.GetRequest{TenantID: s.request.TenantID, Credential: s.targetCredential})
 			if err != nil {
 				return s, identityhttp.ErrUnavailable
 			}
@@ -304,7 +297,7 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			return rateError(c.Rate.Admit(r.Context(), s.facts, identityhttp.KeyedSecretRateRequest{OperationID: "identity.anonymous.upgrade", UserID: identity.UserID(s.request.Caller.Request.Subject.ID), IdempotencyKey: s.request.IdempotencyKey}))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s upgradeState) {
-			a := attemptFor(r)
+			a := attemptFor(upgradeHandleStep(r))
 			if a == nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return

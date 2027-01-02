@@ -159,3 +159,13 @@ func (p *browserPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}()
 	p.pipeline.ServeHTTP(writer, r)
 }
+
+// upgradeHandleStep runs as upgrade Handle reads its response custody. It
+// returns the request unchanged in production; tests replace it to hand
+// Handle a request without that custody.
+var upgradeHandleStep = func(r *http.Request) *http.Request { return r }
+
+// revealedWireStep runs between revealing an issued session token and
+// parsing that wire before it enters a cookie. It returns the wire unchanged
+// in production; tests replace it to prove a malformed wire is never set.
+var revealedWireStep = func(wire string) string { return wire }

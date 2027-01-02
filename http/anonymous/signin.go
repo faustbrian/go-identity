@@ -119,8 +119,15 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 	if nilOwner(c.Service) || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.PolicyRevision == 0 || !visible(string(c.ActorID), 128) || !visible(c.Audience, 256) {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	if _, err := session.ResolveRememberPolicy(session.RememberDefault, c.Lifetime); err != nil {
-		return nil, identityhttp.ErrInvalidInput
+	// Every remember choice a request can select is resolved once here, so
+	// a request reads a policy the configuration has already admitted.
+	remembers := make(map[session.RememberChoice]session.RememberPolicy, 3)
+	for _, choice := range []session.RememberChoice{session.RememberDefault, session.BrowserSession, session.PersistentSession} {
+		policy, err := session.ResolveRememberPolicy(choice, c.Lifetime)
+		if err != nil {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		remembers[choice] = policy
 	}
 	flow, err := c.FlowCookie.DeletionAttributes()
 	if err != nil || flow.Name != "__Host-identity_flow" {
@@ -253,10 +260,7 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 			if err != nil || callback != c.CallbackURL {
 				return s, identityhttp.ErrInvalidInput
 			}
-			remember, err := session.ResolveRememberPolicy(choice, c.Lifetime)
-			if err != nil {
-				return s, identityhttp.ErrInvalidInput
-			}
+			remember := remembers[choice]
 			caller := authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(facts.TenantID()), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(c.ActorID)}, Action: "identity.anonymous.signin", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.anonymous.signin"}, Environment: authorization.Environment{Time: c.Now().UTC()}}}
 			s.request = anonymous.SigninRequest{TenantID: facts.TenantID(), PreAuthID: flowID, Cookie: bearer, Remember: remember, Origin: string(c.Origin), CallbackURL: callback, Caller: caller, Network: facts.ClientIP().String(), Device: s.device.DeviceID(), IdempotencyKey: key}
 			if s.request.Validate() != nil {
@@ -419,6 +423,7 @@ func sessionDelivery(cookie session.CookiePolicy, out session.IssueResult, token
 	if err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
+	wire = revealedWireStep(wire)
 	if _, err = session.ParseToken(wire); err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
