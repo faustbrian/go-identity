@@ -29,7 +29,7 @@ const (
 // the continuation ID, its methods and expiry. Neither the URL nor any body
 // carries the bearer. A replayed challenge redirects the same way without a
 // cookie. The returned current check keeps the commit inside the challenge.
-func callbackMFAHandoff(now func() time.Time, challenge oauth.SigninMFAChallenge) ([]string, string, func() bool, error) {
+func callbackMFAHandoff(ctx context.Context, now func() time.Time, challenge oauth.SigninMFAChallenge) ([]string, string, func() bool, error) {
 	deny := func() ([]string, string, func() bool, error) { return nil, "", nil, identityhttp.ErrUnavailable }
 	if len(challenge.Methods) == 0 || challenge.ContinuationID == "" {
 		return deny()
@@ -63,7 +63,7 @@ func callbackMFAHandoff(now func() time.Time, challenge oauth.SigninMFAChallenge
 		return nil, target.String(), current, nil
 	}
 	var token string
-	if err := challenge.Proof.Transfer(context.Background(), func(_ context.Context, wire []byte) error {
+	if err := challenge.Proof.Transfer(ctx, func(_ context.Context, wire []byte) error {
 		if len(wire) < 32 || len(wire) > 4096 || strings.ContainsAny(string(wire), "\r\n;, ") {
 			return identityhttp.ErrUnavailable
 		}

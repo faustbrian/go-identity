@@ -324,7 +324,7 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 						reject(w, r, identityhttp.ErrUnavailable)
 						return
 					}
-					handoff, target, current, err := callbackMFAHandoff(c.Now, *out.MFA)
+					handoff, target, current, err := callbackMFAHandoff(r.Context(), c.Now, *out.MFA)
 					if err != nil || r.Context().Err() != nil {
 						reject(w, r, identityhttp.ErrUnavailable)
 						return

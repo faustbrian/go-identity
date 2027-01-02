@@ -227,7 +227,7 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 					formPostCallbackReject(w, r, identityhttp.ErrUnavailable)
 					return
 				}
-				handoff, target, current, err := callbackMFAHandoff(c.Now, *out.MFA)
+				handoff, target, current, err := callbackMFAHandoff(r.Context(), c.Now, *out.MFA)
 				if err != nil || r.Context().Err() != nil {
 					formPostCallbackReject(w, r, identityhttp.ErrUnavailable)
 					return
