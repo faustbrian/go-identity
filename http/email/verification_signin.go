@@ -80,12 +80,12 @@ func newVerificationSigninHandler(c VerificationSigninConfig, middleware []ident
 
 func (c VerificationSigninConfig) browserInput(r *http.Request, decoder *identityhttp.RequestDecoder, facts identityhttp.NetworkFacts, now time.Time) (auth.BearerCredential, session.BrowserDevice, error) {
 	attributes, _ := c.FlowCookie.DeletionAttributes()
-	browser, present, err := decoder.CookieBearer(r, attributes.Name, identityhttp.HeaderRequired)
-	if err != nil || !present {
+	browser, err := decoder.RequiredCookieBearer(r, attributes.Name)
+	if err != nil {
 		return auth.BearerCredential{}, session.BrowserDevice{}, identityhttp.ErrInvalidInput
 	}
-	device, present, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-	if err != nil || !present {
+	device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+	if err != nil {
 		return auth.BearerCredential{}, session.BrowserDevice{}, identityhttp.ErrInvalidInput
 	}
 	codec, err := session.NewBrowserDeviceCodec(c.Device)
