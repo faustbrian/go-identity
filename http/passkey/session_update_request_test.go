@@ -2,6 +2,7 @@ package passkeyhttp
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -16,6 +17,18 @@ import (
 	webauthn "github.com/faustbrian/go-webauthn"
 )
 
+// discoverableOptionsStore persists only the original creation for the
+// discoverable owner, like deletionOptionsStore does for identified ceremonies.
+type discoverableOptionsStore struct {
+	webauthn.DiscoverableStore
+	now time.Time
+}
+
+func (s discoverableOptionsStore) CreateCeremony(ctx context.Context, creation webauthn.CeremonyCreation) (webauthn.CeremonyRecord, webauthn.Challenge, identity.CommitOutcome, error) {
+	record, challenge, err := creation.Generate(ctx, s.now)
+	return record, challenge, identity.CommitOutcomeCommitted, err
+}
+
 // protocolAssertion generates genuine assertion options through the public
 // WebAuthn owner for the given ceremony context.
 func protocolAssertion(t *testing.T, now time.Time, context webauthn.CeremonyContext) webauthn.AssertionOptions {
@@ -24,14 +37,25 @@ func protocolAssertion(t *testing.T, now time.Time, context webauthn.CeremonyCon
 	if err != nil {
 		t.Fatal(err)
 	}
-	protocol, err := webauthn.New(webauthn.Config{TenantID: "tenant-a", RelyingParty: webauthn.RelyingParty{ID: "tenant.example", Name: "Example", Origins: []string{"https://tenant.example"}, Version: 1}, ChallengeKey: key, MaximumDuration: time.Second}, webauthn.Dependencies{Store: deletionOptionsStore{now: now}})
+	config := webauthn.Config{TenantID: "tenant-a", RelyingParty: webauthn.RelyingParty{ID: "tenant.example", Name: "Example", Origins: []string{"https://tenant.example"}, Version: 1}, ChallengeKey: key, MaximumDuration: time.Second}
+	if context.UserID == "" {
+		// Usernameless signin uses the discoverable owner: no user handle or
+		// allowlist is known before the browser selects a resident key.
+		discoverable, err := webauthn.NewDiscoverable(config, webauthn.Dependencies{Store: discoverableOptionsStore{now: now}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		options, err := discoverable.BeginDiscoverableAssertion(t.Context(), webauthn.BeginDiscoverableAssertionRequest{Context: context, Origin: "https://tenant.example"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return options
+	}
+	protocol, err := webauthn.New(config, webauthn.Dependencies{Store: deletionOptionsStore{now: now}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	request := webauthn.BeginAssertionRequest{Context: context, Origin: "https://tenant.example", AllowedCredentials: [][]byte{{6}}}
-	if context.UserID != "" {
-		request.UserHandle = bytes.Repeat([]byte{5}, 32)
-	}
+	request := webauthn.BeginAssertionRequest{Context: context, Origin: "https://tenant.example", AllowedCredentials: [][]byte{{6}}, UserHandle: bytes.Repeat([]byte{5}, 32)}
 	options, err := protocol.BeginAssertion(t.Context(), request)
 	if err != nil {
 		t.Fatal(err)
