@@ -288,6 +288,7 @@ func listNil(value any) bool {
 	}
 	return false
 }
+
 // listTime checks the UTC year: list times are displayed as UTC JSON, which
 // has no five-digit or negative year.
 func listTime(t time.Time) bool {

@@ -254,10 +254,14 @@ func (FormPostLinkCompleteRequest) Format(s fmt.State, _ rune) {
 }
 
 // MarshalJSON refuses accidental persistence or export of the sealed result.
-func (FormPostLinkCompleteRequest) MarshalJSON() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+func (FormPostLinkCompleteRequest) MarshalJSON() ([]byte, error) {
+	return nil, failure(InvalidInput, nil)
+}
 
 // MarshalText refuses accidental textual export of the sealed result.
-func (FormPostLinkCompleteRequest) MarshalText() ([]byte, error) { return nil, failure(InvalidInput, nil) }
+func (FormPostLinkCompleteRequest) MarshalText() ([]byte, error) {
+	return nil, failure(InvalidInput, nil)
+}
 
 // FormPostLink links an account through a form_post provider in two steps.
 // SealFormPostLinkResult runs at the form-post callback: it authenticates

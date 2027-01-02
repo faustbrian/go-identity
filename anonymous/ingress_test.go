@@ -32,16 +32,28 @@ func TestSigninIngressRefusesUnboundedCallerFacts(t *testing.T) {
 		set[i] = "v" + strconv.Itoa(i)
 	}
 	for name, change := range map[string]func(*authorization.Request){
-		"unknown subject kind":   func(r *authorization.Request) { r.Subject.Kind = authorization.SubjectKind("robot") },
-		"invisible group":        func(r *authorization.Request) { r.Subject.Groups = []authorization.SubjectID{"bad group"} },
-		"65 attributes":          func(r *authorization.Request) { r.Attributes = many() },
-		"invisible name":         func(r *authorization.Request) { r.Attributes = authorization.Attributes{"bad name": authorization.BoolValue(true)} },
-		"missing value":          func(r *authorization.Request) { r.Attributes = authorization.Attributes{"empty": {}} },
-		"oversized text":         func(r *authorization.Request) { r.Attributes = authorization.Attributes{"text": authorization.StringValue(strings.Repeat("a", 4097))} },
-		"invalid UTF-8 text":     func(r *authorization.Request) { r.Attributes = authorization.Attributes{"text": authorization.StringValue("\xff")} },
-		"unsafe IP zone":         func(r *authorization.Request) { r.Environment.Attributes = authorization.Attributes{"ip": authorization.IPValue(netip.MustParseAddr("fe80::1").WithZone("bad zone"))} },
-		"65 set items":           func(r *authorization.Request) { r.Resource.Attributes = authorization.Attributes{"set": authorization.StringSetValue(set)} },
-		"invalid UTF-8 set item": func(r *authorization.Request) { r.Subject.Attributes = authorization.Attributes{"set": authorization.StringSetValue([]string{"\xff"})} },
+		"unknown subject kind": func(r *authorization.Request) { r.Subject.Kind = authorization.SubjectKind("robot") },
+		"invisible group":      func(r *authorization.Request) { r.Subject.Groups = []authorization.SubjectID{"bad group"} },
+		"65 attributes":        func(r *authorization.Request) { r.Attributes = many() },
+		"invisible name": func(r *authorization.Request) {
+			r.Attributes = authorization.Attributes{"bad name": authorization.BoolValue(true)}
+		},
+		"missing value": func(r *authorization.Request) { r.Attributes = authorization.Attributes{"empty": {}} },
+		"oversized text": func(r *authorization.Request) {
+			r.Attributes = authorization.Attributes{"text": authorization.StringValue(strings.Repeat("a", 4097))}
+		},
+		"invalid UTF-8 text": func(r *authorization.Request) {
+			r.Attributes = authorization.Attributes{"text": authorization.StringValue("\xff")}
+		},
+		"unsafe IP zone": func(r *authorization.Request) {
+			r.Environment.Attributes = authorization.Attributes{"ip": authorization.IPValue(netip.MustParseAddr("fe80::1").WithZone("bad zone"))}
+		},
+		"65 set items": func(r *authorization.Request) {
+			r.Resource.Attributes = authorization.Attributes{"set": authorization.StringSetValue(set)}
+		},
+		"invalid UTF-8 set item": func(r *authorization.Request) {
+			r.Subject.Attributes = authorization.Attributes{"set": authorization.StringSetValue([]string{"\xff"})}
+		},
 	} {
 		r := signinRequest(t)
 		change(&r.Caller.Request)

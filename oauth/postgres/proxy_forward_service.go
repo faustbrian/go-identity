@@ -295,7 +295,7 @@ func (ProxyForwardService) Format(state fmt.State, _ rune) {
 	_, _ = state.Write([]byte("oauthpostgres.ProxyForwardService(redacted)"))
 }
 
-func (ProxyForwardConfig) MarshalJSON() ([]byte, error)   { return nil, errProxyBinding }
-func (ProxyForwardConfig) MarshalText() ([]byte, error)   { return nil, errProxyBinding }
+func (ProxyForwardConfig) MarshalJSON() ([]byte, error)  { return nil, errProxyBinding }
+func (ProxyForwardConfig) MarshalText() ([]byte, error)  { return nil, errProxyBinding }
 func (ProxyForwardService) MarshalJSON() ([]byte, error) { return nil, errProxyBinding }
 func (ProxyForwardService) MarshalText() ([]byte, error) { return nil, errProxyBinding }

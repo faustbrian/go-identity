@@ -26,12 +26,14 @@ func TestStatusCascadeConsumerRejectsInvalidInput(t *testing.T) {
 		t.Fatal("a well-formed selection must validate")
 	}
 	for name, mutate := range map[string]func(*StatusCascadeConsumerScope, *StatusCascadeConsumerSelection){
-		"cascade":     func(s *StatusCascadeConsumerScope, _ *StatusCascadeConsumerSelection) { s.CascadeID = "x" },
-		"command":     func(s *StatusCascadeConsumerScope, _ *StatusCascadeConsumerSelection) { s.CommandID = "x" },
-		"tenant":      func(s *StatusCascadeConsumerScope, _ *StatusCascadeConsumerSelection) { s.TenantID = "" },
-		"consumer":    func(_ *StatusCascadeConsumerScope, c *StatusCascadeConsumerSelection) { c.ID = "identity/other" },
-		"version":     func(_ *StatusCascadeConsumerScope, c *StatusCascadeConsumerSelection) { c.Contract.Version = 0 },
-		"fingerprint": func(_ *StatusCascadeConsumerScope, c *StatusCascadeConsumerSelection) { c.Contract.Fingerprint = [32]byte{} },
+		"cascade":  func(s *StatusCascadeConsumerScope, _ *StatusCascadeConsumerSelection) { s.CascadeID = "x" },
+		"command":  func(s *StatusCascadeConsumerScope, _ *StatusCascadeConsumerSelection) { s.CommandID = "x" },
+		"tenant":   func(s *StatusCascadeConsumerScope, _ *StatusCascadeConsumerSelection) { s.TenantID = "" },
+		"consumer": func(_ *StatusCascadeConsumerScope, c *StatusCascadeConsumerSelection) { c.ID = "identity/other" },
+		"version":  func(_ *StatusCascadeConsumerScope, c *StatusCascadeConsumerSelection) { c.Contract.Version = 0 },
+		"fingerprint": func(_ *StatusCascadeConsumerScope, c *StatusCascadeConsumerSelection) {
+			c.Contract.Fingerprint = [32]byte{}
+		},
 	} {
 		s, c := scope, selection
 		mutate(&s, &c)

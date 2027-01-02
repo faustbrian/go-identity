@@ -34,9 +34,11 @@ func TestDeletionRecoveryRequiresTheGuestsOwnDeleteCommand(t *testing.T) {
 		t.Fatal("the guest's own delete recovery was refused", err)
 	}
 	for name, change := range map[string]func(*anonymous.DeletionRecoveryRequest){
-		"malformed command":     func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.CommandID = "short" },
-		"another operation":     func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.OperationID = "identity.anonymous.upgrade" },
-		"empty user":            func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.UserID, r.Recovery.ActorID, r.Recovery.RecordID = "", "", "" },
+		"malformed command": func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.CommandID = "short" },
+		"another operation": func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.OperationID = "identity.anonymous.upgrade" },
+		"empty user": func(r *anonymous.DeletionRecoveryRequest) {
+			r.Recovery.UserID, r.Recovery.ActorID, r.Recovery.RecordID = "", "", ""
+		},
 		"another actor":         func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.ActorID = "administrator" },
 		"service actor":         func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.ActorKind = authorization.SubjectServiceAccount },
 		"another record":        func(r *anonymous.DeletionRecoveryRequest) { r.Recovery.RecordID = "other-guest" },

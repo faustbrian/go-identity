@@ -38,7 +38,9 @@ func TestUserAnonymizeDeliveryApplicationAcceptsOnlyExactEvidence(t *testing.T) 
 	}{
 		{"applied", true, nil},
 		{"later checkpoint", false, func(s *identity.LifecycleAcknowledgementSpecV1) { s.CheckpointVersion, s.MutationVersion = 2, 2 }},
-		{"not applicable", false, func(s *identity.LifecycleAcknowledgementSpecV1) { s.Status = identity.LifecycleAcknowledgementNotApplicable }},
+		{"not applicable", false, func(s *identity.LifecycleAcknowledgementSpecV1) {
+			s.Status = identity.LifecycleAcknowledgementNotApplicable
+		}},
 		{"pending", false, func(s *identity.LifecycleAcknowledgementSpecV1) {
 			s.Status, s.LimitationCode, s.CheckpointVersion, s.MutationVersion = identity.LifecycleAcknowledgementPending, identity.LifecycleLimitationDependencyUnavailable, 0, 0
 		}},
