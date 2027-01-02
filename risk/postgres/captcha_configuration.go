@@ -218,7 +218,7 @@ func (c *CaptchaSiteConfigurationChange) CheckFeatureCommit(ctx context.Context,
 // inference; original command/event IDs remain fenced by Coordinator.
 func (c *CaptchaSiteConfigurationChange) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, reg, life, err := w.FeatureScope(c)
-	if ctx == nil || err != nil || !c.site.bindingFor(b, identity.CaptchaSiteConfigurationChangeOperation()) || reg != kernel.CaptchaSiteConfigurationChangeRegistration() || life.BeforeVersion != c.configurationRevision() || life.AfterVersion != c.configurationRevision()+1 {
+	if !revisionRecoveryScope(ctx, err, func() bool { return c.site.bindingFor(b, identity.CaptchaSiteConfigurationChangeOperation()) }, reg, kernel.CaptchaSiteConfigurationChangeRegistration(), life, c.configurationRevision()) {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
 	return c.recover(ctx, w, b, life.CanonicalEventID)

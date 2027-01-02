@@ -288,7 +288,7 @@ func (a *HIBPCacheResetAuthority) effect(ctx context.Context, w hibpResetQueryWo
 // Missing profile/corrupt or foreign history is unknown, never guessed success.
 func (a *HIBPCacheResetAuthority) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, reg, life, err := w.FeatureScope(a)
-	if ctx == nil || err != nil || !a.binding(b) || reg != kernel.HIBPCacheResetRegistration() || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 {
+	if !versionedRecoveryScope(ctx, err, func() bool { return a.binding(b) }, reg, kernel.HIBPCacheResetRegistration(), life) {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
 	return a.effect(ctx, w, b, life)

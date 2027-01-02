@@ -172,7 +172,7 @@ func (c *CaptchaSiteSecretRotation) CheckFeatureCommit(ctx context.Context, w ke
 // is unknown, never rollback inference. Original command/event IDs remain fenced.
 func (c *CaptchaSiteSecretRotation) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, reg, life, err := w.FeatureScope(c)
-	if ctx == nil || err != nil || !c.site.bindingFor(b, identity.CaptchaSiteSecretRotateOperation()) || reg != kernel.CaptchaSiteSecretRotateRegistration() || life.BeforeVersion != 1 || life.AfterVersion != 2 {
+	if !revisionRecoveryScope(ctx, err, func() bool { return c.site.bindingFor(b, identity.CaptchaSiteSecretRotateOperation()) }, reg, kernel.CaptchaSiteSecretRotateRegistration(), life, 1) {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
 	return c.recover(ctx, w, b, life.CanonicalEventID)

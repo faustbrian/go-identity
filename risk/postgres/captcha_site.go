@@ -261,7 +261,7 @@ func (a *CaptchaSiteAuthority) requireDisabled(ctx context.Context, w siteQueryW
 // Missing, foreign or corrupt state is unknown, never guessed rollback proof.
 func (a *CaptchaSiteAuthority) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, reg, life, err := w.FeatureScope(a)
-	if ctx == nil || err != nil || !a.binding(b) || reg != kernel.CaptchaSiteDisableRegistration() || life.BeforeVersion != 1 || life.AfterVersion != 2 {
+	if !revisionRecoveryScope(ctx, err, func() bool { return a.binding(b) }, reg, kernel.CaptchaSiteDisableRegistration(), life, 1) {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
 	rows, err := w.Query(ctx, `SELECT revision::text,enabled,disabled_command_id,disabled_event_id FROM `+a.schema+`.captcha_site_authority WHERE tenant_id=$1 AND site_id=$2 AND provider=$3 AND site=$4 AND api_profile=$5 AND configuration_version=$6 FOR SHARE`, a.siteArgs()...)

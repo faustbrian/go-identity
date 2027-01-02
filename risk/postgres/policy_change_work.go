@@ -200,7 +200,7 @@ FROM `+a.schema+`.risk_policy_changes WHERE tenant_id=$1 AND risk_policy_id=$2 A
 // selection cannot turn this historical receipt into current policy permission.
 func (a *RiskPolicyChangeAuthority) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, reg, life, err := w.FeatureScope(a)
-	if ctx == nil || err != nil || !a.binding(b) || reg != kernel.RiskPolicyChangeRegistration() || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 {
+	if !versionedRecoveryScope(ctx, err, func() bool { return a.binding(b) }, reg, kernel.RiskPolicyChangeRegistration(), life) {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
 	return a.effect(ctx, w, b, life)

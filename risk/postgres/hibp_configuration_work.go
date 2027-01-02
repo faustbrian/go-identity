@@ -213,7 +213,7 @@ FROM `+a.profile.schema+`.hibp_cache_resets WHERE tenant_id=$1 AND profile_id=$2
 // including after later transitions. It does not grant current Client custody.
 func (a *HIBPConfigurationChangeAuthority) RecoverParticipant(ctx context.Context, w kernel.RecoveryWork) (kernel.RecoveryStatus, error) {
 	b, reg, life, err := w.FeatureScope(a)
-	if ctx == nil || err != nil || !a.binding(b) || reg != kernel.HIBPConfigurationChangeRegistration() || life.BeforeVersion == 0 || life.BeforeVersion == ^uint64(0) || life.AfterVersion != life.BeforeVersion+1 {
+	if !versionedRecoveryScope(ctx, err, func() bool { return a.binding(b) }, reg, kernel.HIBPConfigurationChangeRegistration(), life) {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
 	return a.effect(ctx, w, b, life)
