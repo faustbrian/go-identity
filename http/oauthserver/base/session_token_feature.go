@@ -534,6 +534,9 @@ func (h *sessionTokenHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc {
 			return func() { protect(); next() }
 		},
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error { protect(); return next() }
+		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(reader io.Reader) (int64, error) { protect(); return next(reader) }
 		},

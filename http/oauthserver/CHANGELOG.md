@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The session token guard also hooks `FlushError`, so a flush through
+  `http.ResponseController` behind a writer with `FlushError` but no
+  `http.Flusher` no longer commits planted credential headers.
+
 - OAuth discovery serves the RFC 8414 document with `jwks_uri` for a JWT
   access issuer. The discovery operation then requires the JWKS route, so
   selection and the router refuse a composition that does not mount it in
