@@ -143,7 +143,7 @@ func (s StoreSet) beginMigrationOperation(ctx context.Context, modules []ModuleI
 func (s StoreSet) discoverMigrations(ctx context.Context, ids []ModuleID) ([]migrationSnapshot, error) {
 	catalog, err := s.migrationCatalog(ctx)
 	if err != nil {
-		return nil, checkFailure(ctx, err)
+		return nil, catalogFailure(ctx, err)
 	}
 	ids = migrationDiscoveryIDs(catalog, ids)
 	selected := make(map[ModuleID]bool)
@@ -225,6 +225,17 @@ func (s StoreSet) discoverMigrations(ctx context.Context, ids []ModuleID) ([]mig
 		return nil, err
 	}
 	return snapshots, nil
+}
+
+// catalogFailure keeps a catalog configuration error, such as a duplicate
+// history namespace, as the typed InvalidInputError it is: a composition
+// fault that no retry can clear must not look like an unavailable dependency.
+func catalogFailure(ctx context.Context, err error) error {
+	var invalid identity.InvalidInputError
+	if errors.As(err, &invalid) {
+		return invalid
+	}
+	return checkFailure(ctx, err)
 }
 
 func checkFailure(ctx context.Context, _ error) error {

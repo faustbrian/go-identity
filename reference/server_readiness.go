@@ -100,7 +100,7 @@ func (s *Server) readiness(ctx context.Context) Readiness {
 	stores := StoreSet{state: state}
 	catalog, err := stores.migrationCatalog(bounded)
 	if err != nil {
-		return deny("schema_unavailable")
+		return deny(catalogReadinessFailure(err))
 	}
 	// A selected evidence purge names its missing age index before the
 	// generic ledger and catalog checks would report it anonymously.
@@ -392,6 +392,16 @@ func durableCounterPruneIndexesPresent(ctx context.Context, state *storeState) (
  JOIN pg_catalog.pg_namespace n ON n.oid=c.relnamespace
  WHERE n.nspname=$1 AND c.relname IN('risk_durable_attempt_age','risk_durable_window_expiry') AND i.indisvalid`, state.config.Schema).Scan(&present)
 	return present, err
+}
+
+// catalogReadinessFailure classifies a failed catalog composition. A catalog
+// configuration error is a composition fault that no later probe can clear,
+// so it is incompatible, never merely unavailable.
+func catalogReadinessFailure(err error) ReadinessCode {
+	if errors.As(err, new(identity.InvalidInputError)) {
+		return "schema_incompatible"
+	}
+	return "schema_unavailable"
 }
 
 func readinessSchemaPresent(ctx context.Context, state *storeState, catalog []migrationHistory) (bool, error) {

@@ -161,3 +161,32 @@ func TestMigrationCatalogRefusesDuplicateNamespaces(t *testing.T) {
 		t.Fatal("a duplicated ledger namespace was composed", err)
 	}
 }
+
+// A duplicated ledger namespace is a configuration fault. Check and Plan
+// return the catalog's typed refusal unchanged, and readiness reports it as
+// incompatible, so no caller retries it as an outage.
+func TestMigrationCheckAndPlanKeepCatalogConfigurationError(t *testing.T) {
+	lifetime, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	owner := ModuleID("synthetic/owner")
+	duplicated := []migrationHistory{
+		{namespace: "identity_a", owners: map[migrations.Version]ModuleID{1: owner}},
+		{namespace: "identity_a", owners: map[migrations.Version]ModuleID{2: owner}},
+	}
+	stores := StoreSet{state: &storeState{pool: lazyOTPCompletionPool(t), lifetime: lifetime, cancel: cancel, config: VelocityStoreConfiguration{PrimaryTimeout: time.Second}, productionProxyHistory: duplicated}}
+	request := []ModuleID{owner}
+	_, checkErr := stores.ReferenceMigrationCheck(context.Background(), ReferenceMigrationCheckRequest{Modules: request})
+	_, planErr := stores.ReferenceMigrationPlan(context.Background(), ReferenceMigrationPlanRequest{Modules: request})
+	for name, err := range map[string]error{"check": checkErr, "plan": planErr} {
+		var invalid identity.InvalidInputError
+		if !errors.As(err, &invalid) || invalid.Field != "reference_migration_namespace" {
+			t.Fatal("a catalog configuration error was not kept", name, err)
+		}
+	}
+	if code := catalogReadinessFailure(identity.InvalidInputError{Field: "reference_migration_namespace"}); code != "schema_incompatible" {
+		t.Fatal("readiness reported a configuration error as", code)
+	}
+	if code := catalogReadinessFailure(identity.UnavailableError{}); code != "schema_unavailable" {
+		t.Fatal("readiness reported an outage as", code)
+	}
+}

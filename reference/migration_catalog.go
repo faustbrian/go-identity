@@ -198,6 +198,9 @@ func (t migrationTrigger) readinessIdentity(schema string) string {
 
 func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, error) {
 	if s.state.productionProxyHistory != nil {
+		if err := requireUniqueMigrationNamespaces(s.state.productionProxyHistory); err != nil {
+			return nil, err
+		}
 		return s.state.productionProxyHistory, ctx.Err()
 	}
 	catalog, err := s.baseMigrationCatalog(ctx)
