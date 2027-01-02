@@ -506,7 +506,9 @@ func (p *protectedPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return func(status int) { protect(); next(status) }
 	}, Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 		return func(body []byte) (int, error) { protect(); return next(body) }
-	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { protect(); next() } }, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { protect(); next() } }, FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+		return func() error { protect(); return next() }
+	}, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 		return func(reader io.Reader) (int64, error) { protect(); return next(reader) }
 	}})
 	p.pipeline.ServeHTTP(writer, r)
