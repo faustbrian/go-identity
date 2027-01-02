@@ -397,24 +397,28 @@ func (h adminUserAnonymizeHandler) decode(r *http.Request) (AdminUserAnonymizeIn
 		UserID: identity.UserID(user), Reason: identity.PolicyReason(reason), Network: facts.ClientIP().String()}
 	if raw, present := fields["password"]; present {
 		var password string
-		if !adminStatusValue(raw, &password) || len(password) == 0 || len(password) > 1<<20 {
+		if !adminStatusValue(raw, &password) {
 			return AdminUserAnonymizeInput{}, empty, identityhttp.DecodeError{}
 		}
-		deviceCookie, _, err := h.decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-		if err != nil {
-			return AdminUserAnonymizeInput{}, empty, err
-		}
-		device, err := h.devices.Resolve(r.Context(), h.now(), facts.TenantID(), facts.Origin(), deviceCookie.Token())
-		if err != nil {
-			return AdminUserAnonymizeInput{}, empty, identityhttp.DecodeError{}
-		}
-		input.Device = device.DeviceID()
+		// The secret's own refusal, of an empty or over-1-MiB password, is
+		// the only one; a device refusal below destroys the built secret.
 		bytes := []byte(password)
-		input.Password, err = primitive.NewSecret(bytes)
+		secret, err := primitive.NewSecret(bytes)
 		clear(bytes)
 		if err != nil {
 			return AdminUserAnonymizeInput{}, empty, identityhttp.DecodeError{}
 		}
+		deviceCookie, _, err := h.decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
+		if err != nil {
+			secret.Destroy()
+			return AdminUserAnonymizeInput{}, empty, err
+		}
+		device, err := h.devices.Resolve(r.Context(), h.now(), facts.TenantID(), facts.Origin(), deviceCookie.Token())
+		if err != nil {
+			secret.Destroy()
+			return AdminUserAnonymizeInput{}, empty, identityhttp.DecodeError{}
+		}
+		input.Device, input.Password = device.DeviceID(), secret
 	}
 	return input, facts, nil
 }
