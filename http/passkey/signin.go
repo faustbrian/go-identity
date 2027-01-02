@@ -383,6 +383,25 @@ type authenticationDelivery struct {
 	fresh    func() bool
 }
 
+// ownsPasskeyIssue is the security refusal over an issued session: it must be
+// this tenant's and audience's session, authenticated by the passkey proof
+// whose ID is this command, for this user, purpose and audience.
+func (c authenticationDelivery) ownsPasskeyIssue(spec session.SessionSpec) bool {
+	p := spec.Authentication.Proof
+	return spec.TenantID == c.tenant && spec.Audience == c.audience && p.Method == "passkey" && p.ID == auth.ProofID(c.command) && p.Tenant == string(spec.TenantID) && p.Subject == string(spec.UserID) && p.Purpose == "session-issue" && p.Audience == c.audience
+}
+
+// currentPasskeyIssue refuses a session issued in the future or whose proof is
+// no longer valid now for this tenant, user, purpose and audience.
+func (c authenticationDelivery) currentPasskeyIssue(spec session.SessionSpec, now time.Time) bool {
+	return !spec.IssuedAt.After(now) && spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(c.tenant), Subject: string(spec.UserID), Purpose: "session-issue", Audience: c.audience, Now: now}) == nil
+}
+
+// synchronizerBoundTo requires the CSRF state to bind exactly this session.
+func synchronizerBoundTo(binding session.CSRFBinding, spec session.SessionSpec) bool {
+	return binding == session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}
+}
+
 func deliverPasskeySession(w http.ResponseWriter, r *http.Request, c authenticationDelivery, issued session.IssueResult, csrfToken session.CSRFToken, counterRisk, signup bool) {
 	if issued.CommitOutcome != identity.CommitOutcomeCommitted || issued.Replayed || issued.CommandID != c.command {
 		reject(w, r, identityhttp.ErrUnavailable)
@@ -390,17 +409,17 @@ func deliverPasskeySession(w http.ResponseWriter, r *http.Request, c authenticat
 	}
 	spec, err := issued.Session.Bindings()
 	now := c.now()
-	if err != nil || spec.TenantID != c.tenant || spec.Audience != c.audience || spec.Authentication.Proof.Method != "passkey" || spec.Authentication.Proof.ID != auth.ProofID(c.command) || spec.Authentication.Proof.Tenant != string(spec.TenantID) || spec.Authentication.Proof.Subject != string(spec.UserID) || spec.Authentication.Proof.Purpose != "session-issue" || spec.Authentication.Proof.Audience != c.audience {
+	if err != nil || !c.ownsPasskeyIssue(spec) {
 		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}
 	requestDelivery(r).observeCommitted(issued.CommandID)
-	if spec.IssuedAt.After(now) || spec.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(c.tenant), Subject: string(spec.UserID), Purpose: "session-issue", Audience: c.audience, Now: now}) != nil {
+	if !c.currentPasskeyIssue(spec, now) {
 		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}
 	csrfState, err := issued.Session.CSRFState().Bindings()
-	if err != nil || csrfState.Binding != (session.CSRFBinding{TenantID: spec.TenantID, SessionID: spec.SessionID, SessionVersion: spec.Version}) {
+	if err != nil || !synchronizerBoundTo(csrfState.Binding, spec) {
 		reject(w, r, identityhttp.ErrUnavailable)
 		return
 	}
