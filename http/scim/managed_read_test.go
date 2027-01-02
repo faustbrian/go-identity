@@ -378,9 +378,9 @@ func TestManagedReadFeatureSelectionAndBulkCoexist(t *testing.T) {
 	}
 }
 
-// FuzzManagedReadListCursor reaches the owner only with the native
-// continuation shape, 55 bytes in unpadded strict base64url, carried
-// byte-exact; anything else is a 400 before the owner or rate limiter runs.
+// FuzzManagedReadListCursor reaches the owner with exactly the cursors of
+// the native continuation shape, byte-exact, judged by the handler's own
+// rule; every other cursor is a 400 before the owner or rate limiter runs.
 func FuzzManagedReadListCursor(f *testing.F) {
 	var native [55]byte
 	native[0] = 1
@@ -388,26 +388,30 @@ func FuzzManagedReadListCursor(f *testing.F) {
 	canonical := base64.RawURLEncoding.EncodeToString(native[:])
 	for _, seed := range []string{canonical, canonical[:73], canonical + "A", base64.URLEncoding.EncodeToString(native[:]), base64.StdEncoding.EncodeToString(native[:]),
 		canonical[:73] + "B", strings.Repeat("A", 74), "", "x"} {
-		f.Add(seed)
+		f.Add(seed, native[:])
 	}
-	f.Fuzz(func(t *testing.T, raw string) {
-		if len(raw) > 2048 {
+	f.Add("", make([]byte, 55))
+	f.Add("", make([]byte, 54))
+	f.Fuzz(func(t *testing.T, raw string, payload []byte) {
+		if len(raw) > 2048 || len(payload) > 256 {
 			return
 		}
-		fx := newManagedFixture(t)
-		fx.config.Getter = nil
-		fx.owner.page = &scimpostgres.ConnectionListResult{}
-		w := managedServe(fx.handler(t), fx.request(managedListPath+"?organizationID="+managedOrganization+"&limit=1&cursor="+url.QueryEscape(raw)))
-		if fx.owner.calls == 0 {
-			if w.Code != 400 || len(fx.backend.requests) != 0 {
-				t.Fatal("a refused cursor was not a 400 before native and rate", w.Code)
+		// Random text rarely has the shape, so also try the cursor the
+		// payload encodes.
+		for _, cursor := range []string{raw, base64.RawURLEncoding.EncodeToString(payload)} {
+			fx := newManagedFixture(t)
+			fx.config.Getter = nil
+			fx.owner.page = &scimpostgres.ConnectionListResult{}
+			w := managedServe(fx.handler(t), fx.request(managedListPath+"?organizationID="+managedOrganization+"&limit=1&cursor="+url.QueryEscape(cursor)))
+			if scimhttp.ManagedCursorShape(cursor) {
+				if fx.owner.calls != 1 || fx.owner.list.Cursor != cursor || w.Code != 200 {
+					t.Fatal("a cursor of the native shape did not reach the owner byte-exact", w.Code, cursor)
+				}
+				continue
 			}
-			return
-		}
-		var decoded [55]byte
-		n, err := base64.RawURLEncoding.Strict().Decode(decoded[:], []byte(raw))
-		if fx.owner.list.Cursor != raw || len(raw) != 74 || err != nil || n != 55 || base64.RawURLEncoding.EncodeToString(decoded[:]) != raw {
-			t.Fatal("a noncanonical cursor reached the owner", raw)
+			if fx.owner.calls != 0 || w.Code != 400 || len(fx.backend.requests) != 0 {
+				t.Fatal("a cursor outside the native shape was not a 400 before native and rate", w.Code, cursor)
+			}
 		}
 	})
 }
