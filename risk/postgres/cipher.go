@@ -114,7 +114,7 @@ func recordAAD(b identity.CommandBinding, r risk.EvidenceRecord) (secretenvelope
 	return secretenvelope.NewContext(map[string]string{"profile": "identity-risk-issued-response-v1", "binding": base64.RawURLEncoding.EncodeToString(digest[:]), "intent": base64.RawURLEncoding.EncodeToString(r.IntentDigest[:]), "proof": base64.RawURLEncoding.EncodeToString(r.ProofDigest[:]), "lookup": base64.RawURLEncoding.EncodeToString(r.EvidenceDigest[:]), "key-version": strconv.FormatUint(uint64(r.KeyVersion), 10), "issued-at": r.IssuedAt.Format(time.RFC3339Nano), "expires-at": r.ExpiresAt.Format(time.RFC3339Nano)})
 }
 func recordTime(t time.Time) bool {
-	return !t.IsZero() && t.Location() == time.UTC && t.Year() >= 1 && t.Year() <= 9999 && t.Nanosecond()%1000 == 0
+	return !t.IsZero() && t.Location() == time.UTC && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999 && t.Nanosecond()%1000 == 0
 }
 func bindingDigest(b identity.CommandBinding) [32]byte {
 	// Closed bounded non-secret scope only, never bearer or raw request facts.

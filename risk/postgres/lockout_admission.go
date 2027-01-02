@@ -68,5 +68,5 @@ func (r *Repository) readCurrentLockout(ctx context.Context, w counterReadWork, 
 }
 
 func lockoutTime(t time.Time) bool {
-	return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999 && t.Nanosecond()%1000 == 0
+	return !t.IsZero() && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999 && t.Nanosecond()%1000 == 0
 }
