@@ -62,3 +62,51 @@ ALTER TABLE @schema@.transactions DROP CONSTRAINT transactions_response_mode_che
 // writes while the existing rows are scanned.
 const formPostResponseModeValidate = `SET LOCAL lock_timeout='2s';
 ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode_form_post_check;`
+
+// FormPostLinkMigrationSource extends the form_post response mode to
+// explicit account linking (identity.account.link-start), which v1 requires
+// for the Apple form_post profile. Apply after FormPostMigrationSource on the
+// same primary, before serving form_post link starts. Version and Version+1
+// are caller-selected unused positive history versions.
+//
+// Version adds the wider replacement constraint NOT VALID, skipping the scan,
+// and drops the signin-only form_post constraint, each under a bounded lock;
+// Version+1 validates existing rows under a lock that admits reads and
+// writes. Existing rows satisfy the wider constraint, and code that predates
+// the expansion never writes a form_post link row. No down SQL.
+type FormPostLinkMigrationSource struct {
+	Schema  string
+	Version migrations.Version
+}
+
+var _ migrations.Source = FormPostLinkMigrationSource{}
+
+// Load returns both expansion steps without IO. An invalid schema or version,
+// a nil context or cancellation return no partial history.
+func (s FormPostLinkMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
+	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64) {
+		return nil, identity.InvalidInputError{Field: "oauth_form_post_link_migration"}
+	}
+	if err := identity.CallerCause(ctx); err != nil {
+		return nil, err
+	}
+	schema := pgx.Identifier{s.Schema}.Sanitize()
+	add, err := migrations.NewMigration(s.Version, "identity_oauth_form_post_link_response_mode", migrations.TransactionModeDefault, strings.ReplaceAll(formPostLinkResponseModeAdd, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	validate, err := migrations.NewMigration(s.Version+1, "identity_oauth_form_post_link_response_mode_validate", migrations.TransactionModeDefault, strings.ReplaceAll(formPostLinkResponseModeValidate, "@schema@", schema), "")
+	if err != nil {
+		return nil, identity.UnavailableError{}
+	}
+	return []migrations.Migration{add, validate}, nil
+}
+
+// form_post is admitted for existing-account signin and explicit linking;
+// every other RP operation stays query-only.
+const formPostLinkResponseModeAdd = `SET LOCAL lock_timeout='2s';
+ALTER TABLE @schema@.transactions ADD CONSTRAINT transactions_response_mode_form_post_link_check CHECK(response_mode='query' OR (response_mode='form_post' AND operation IN ('identity.oauth.signin-start','identity.account.link-start'))) NOT VALID;
+ALTER TABLE @schema@.transactions DROP CONSTRAINT transactions_response_mode_form_post_check;`
+
+const formPostLinkResponseModeValidate = `SET LOCAL lock_timeout='2s';
+ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode_form_post_link_check;`

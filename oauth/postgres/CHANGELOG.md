@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Add `FormPostLinkMigrationSource`: a forward expansion admitting the
+  form_post response mode for explicit account linking
+  (`identity.account.link-start`) beside existing-account signin. It adds
+  the wider constraint NOT VALID and drops the signin-only one under a
+  bounded lock, then validates in a separate step. Apply it after
+  `FormPostMigrationSource`, before serving form_post link starts.
+
 - The RP logout row refuses an issue or expiry time whose UTC year falls
   after 9999 as forbidden. Such a time, inside year 9999 only in its own
   zone, passed the check and then failed to encode, answering unavailable.
