@@ -137,9 +137,14 @@ func TestFormPostLinkMigrationAdmitsLinkStarts(t *testing.T) {
 		if mode == "query link" {
 			responseMode = "query"
 		}
-		_, err := db.Exec(ctx, `UPDATE oauth_rp.transactions SET form_post_received_at=clock_timestamp() WHERE transaction_id=(SELECT transaction_id FROM oauth_rp.transactions WHERE operation=$1 AND response_mode=$2 AND form_post_received_at IS NULL LIMIT 1)`, operation, responseMode)
-		if (err == nil) != want || !want && !refused(err) {
-			t.Fatal("receipt admission wrong for", mode, err)
+		tag, err := db.Exec(ctx, `UPDATE oauth_rp.transactions SET form_post_received_at=clock_timestamp() WHERE transaction_id=(SELECT transaction_id FROM oauth_rp.transactions WHERE operation=$1 AND response_mode=$2 AND form_post_received_at IS NULL LIMIT 1)`, operation, responseMode)
+		if (err == nil) != want || !want && !refused(err) || want && tag.RowsAffected() != 1 {
+			t.Fatal("receipt admission wrong for", mode, err, tag.RowsAffected())
 		}
+	}
+	// The compare-and-set the form_post callback uses admits one receipt.
+	tag, err := db.Exec(ctx, `UPDATE oauth_rp.transactions SET form_post_received_at=clock_timestamp() WHERE operation='identity.account.link-start' AND response_mode='form_post' AND form_post_received_at IS NULL AND transaction_id=(SELECT transaction_id FROM oauth_rp.transactions WHERE operation='identity.account.link-start' AND response_mode='form_post' AND form_post_received_at IS NOT NULL LIMIT 1)`)
+	if err != nil || tag.RowsAffected() != 0 {
+		t.Fatal("a second receipt was recorded for a received transaction", err, tag.RowsAffected())
 	}
 }
