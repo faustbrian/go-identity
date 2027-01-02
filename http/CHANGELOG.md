@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `HTTPServer`'s request writer now also implements `http.Flusher`.
+  With `FlushError` alone, httpsnoop installed no `Flush` hook in a
+  response guard, so a flush through `http.ResponseController` committed
+  past every guard that hooks only `Flush`, including a planted cookie.
+
 - Add `RequestDecoder.RequiredIdempotencyKey`: `IdempotencyKey` with
   `HeaderRequired` returning only the key and an error, so a route has one
   refusal path for a missing required key.

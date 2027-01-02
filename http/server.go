@@ -363,7 +363,11 @@ func (s *HTTPServer) finish() {
 }
 
 // deadlineWriter deliberately does not expose Hijacker, ReaderFrom or Unwrap,
-// which could bypass response ownership or the request deadline.
+// which could bypass response ownership or the request deadline. It exposes
+// http.Flusher beside FlushError: httpsnoop installs a guard's Flush hook,
+// and routes FlushError through it, only when the writer has Flush, so a
+// writer with FlushError alone would let http.ResponseController commit past
+// every Flush-only response guard.
 type deadlineWriter struct {
 	http.ResponseWriter
 	ctx context.Context
@@ -380,6 +384,9 @@ func (w *deadlineWriter) WriteHeader(code int) {
 		w.ResponseWriter.WriteHeader(code)
 	}
 }
+
+// Flush flushes through FlushError, dropping its error as http.Flusher must.
+func (w *deadlineWriter) Flush() { _ = w.FlushError() }
 func (w *deadlineWriter) FlushError() error {
 	if err := w.ctx.Err(); err != nil {
 		return err
