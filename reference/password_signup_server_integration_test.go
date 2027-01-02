@@ -1045,6 +1045,7 @@ type signupGraphExtensions struct {
 	mfaOTPActive                       bool
 	mfaOTPEnrollment                   bool
 	mfaOTPEnrollmentOnly               bool
+	mfaOTPFactorsExport                *referenceMFAFactorsPrivacyExportFixture
 	mfaOTPEnrollmentLocale             *referenceMFAOTPEnrollmentLocaleFixture
 	mfaOTPListing                      bool
 	mfaOTPListingHTTP                  bool
@@ -1294,6 +1295,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.mfaOTPRemovalRace = extensions.mfaOTPRemovalRace
 	f.mfaOTPDisable, f.mfaOTPDisableAll = extensions.mfaOTPDisable, extensions.mfaOTPDisableAll
 	f.mfaOTPEnrollmentOnly = extensions.mfaOTPEnrollmentOnly
+	f.otpFactorsExport = extensions.mfaOTPFactorsExport
 	f.mfaOTPEnrollmentLocale = extensions.mfaOTPEnrollmentLocale
 	f.usernameTOTP = extensions.usernameTOTP
 	f.usernameStaleProof = extensions.usernameStaleProof
@@ -2651,6 +2653,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			}
 		}
 		configureReferenceMFAOTPEnrollment(t, &c, origin, extensions.mfaOTPEnrollmentOnly, maximumSends)
+		if fixture := extensions.mfaOTPFactorsExport; fixture != nil {
+			fixture.configure(t, &c)
+		}
 		if proof := extensions.mfaOTPEnrollmentLocale; proof != nil {
 			proof.configure(t, &c)
 		}
@@ -2903,6 +2908,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	}
 	if extensions.securityKeyEnrollment != nil {
 		configureReferenceSecurityKeyEnrollment(t, &c, origin)
+		if extensions.securityKeyEnrollment.export != nil {
+			extensions.securityKeyEnrollment.export.configure(t, &c)
+		}
 	}
 	if fixture := extensions.identifierLastLogin; fixture != nil {
 		fixture.configure(t, &c)
@@ -4717,6 +4725,12 @@ END $$`); err != nil {
 		witness.provisionAndCheckAdmission(t, ctx, c, deps, features, workerConfigs)
 	}
 	installReferenceOrganizationPrivacyExport(t, ctx, f)
+	if fixture := extensions.securityKeyEnrollment; fixture != nil && fixture.export != nil {
+		fixture.export.install(t, ctx, f)
+	}
+	if fixture := extensions.mfaOTPFactorsExport; fixture != nil {
+		fixture.install(t, ctx, f)
+	}
 	if fixture := extensions.mfaDevicePrivacyExport; fixture != nil {
 		fixture.install(t, ctx, f, stores, features)
 	}
@@ -6685,7 +6699,7 @@ CREATE TRIGGER reject_test_denial BEFORE UPDATE ON identity_social.transactions 
 	}
 	if fixture := extensions.securityKeyEnrollment; fixture != nil {
 		f.afterEmailSignin = func(ctx context.Context, user identity.UserID, cookies []*http.Cookie, csrf string, _ func(...string) ([]*http.Cookie, string), _ func([]*http.Cookie) bool) {
-			fixture.prove(t, ctx, f, features, client, network.URL, origin, user, cookies, csrf)
+			fixture.prove(t, ctx, f, features, c, client, network.URL, origin, user, cookies, csrf)
 		}
 	}
 	if w := extensions.oauthConfidentialOIDCOTPLogout; w != nil {

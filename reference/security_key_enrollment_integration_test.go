@@ -50,7 +50,23 @@ func TestReferenceSecurityKeyRegisterOptionsHTTPS(t *testing.T) {
 	}
 }
 
-type referenceSecurityKeyEnrollmentFixture struct{ proven bool }
+// A confirmed key and a second, pending registration export through the
+// MFA factors profile as exactly two security-key rows with empty labels.
+func TestReferencePostgresSecurityKeyFactorsPrivacyExport(t *testing.T) {
+	p := &referenceSecurityKeyEnrollmentFixture{export: &referenceMFAFactorsPrivacyExportFixture{rows: 2}}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, securityKeys: true, securityKeyEnrollment: p}, true)
+	if !p.proven || !p.export.completed {
+		t.Fatal("the security-key factors export journey was not reached")
+	}
+}
+
+type referenceSecurityKeyEnrollmentFixture struct {
+	proven bool
+	// export, when selected, starts a second registration after the
+	// confirmation, leaving a retained pending enrollment beside the
+	// confirmed key, and exports both through the MFA factors profile.
+	export *referenceMFAFactorsPrivacyExportFixture
+}
 
 func configureReferenceSecurityKeyEnrollment(t *testing.T, c *reference.StoreConfiguration, origin string) {
 	t.Helper()
@@ -103,7 +119,7 @@ type referenceSecurityKeyOptionsResponse struct {
 	Error         string             `json:"error"`
 }
 
-func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, csrfWire string) {
+func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, client *http.Client, base, origin string, user identity.UserID, cookies []*http.Cookie, csrfWire string) {
 	t.Helper()
 	if len(cookies) != 1 {
 		t.Fatal("genuine signed-in session cookie unavailable", len(cookies))
@@ -208,6 +224,31 @@ func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.
 	if pending() != 1 || consumed() != 1 {
 		t.Fatal("retry created a second pending key or spent another proof")
 	}
+	var tracked uint64
+	if p.export != nil {
+		// A second registration begun before the first confirms stays a
+		// retained pending enrollment beside the confirmed key. The
+		// register-options and confirmation writers each advance the tracked
+		// lifecycle position.
+		second, err := verifier.Verify(ctx, password.CookieVerificationRequest{Request: password.VerificationRequest{TenantID: otpTenant, Session: auth.NewBearerCredential(sessionCookie.Value), Password: candidate, Target: password.VerificationTarget{Purpose: "identity.password.verify", Action: referenceSecurityKeyOptionsAction, Audience: "reference-security-key-enrollment"}, Caller: caller, Network: "127.0.0.1", Device: "reference-security-key-device"}, CSRFToken: csrf})
+		if err != nil || second.Outcome != identity.CommitOutcomeCommitted {
+			t.Fatal("the second registration's verification failed", err)
+		}
+		// The baseline follows the password proof, which is tracked too, so
+		// the rise below is the register-options writer's own.
+		tracked = p.export.lifecyclePosition(t, ctx, f, user)
+		first := body
+		body, _ = json.Marshal(map[string]any{"proofID": second.Proof.Proof.ID})
+		if status, out := request(csrfWire, "reference-security-key-options-second"); status != http.StatusOK || out.FactorID == "" || out.FactorID == fresh.FactorID || pending() != 2 {
+			t.Fatal("the second registration did not leave a pending enrollment", status, out.Error, pending())
+		}
+		body = first
+		if advanced := p.export.lifecyclePosition(t, ctx, f, user); advanced <= tracked {
+			t.Fatal("the second registration options did not advance the tracked lifecycle position", tracked, advanced)
+		} else {
+			tracked = advanced
+		}
+	}
 	signer, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -261,6 +302,11 @@ func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.
 	if factors, active := confirmed(); factors != 1 || active != 1 {
 		t.Fatal("verify did not make the key the first active factor", factors, active)
 	}
+	if p.export != nil {
+		if advanced := p.export.lifecyclePosition(t, ctx, f, user); advanced <= tracked {
+			t.Fatal("the confirmation did not advance the tracked lifecycle position", tracked, advanced)
+		}
+	}
 	status, replayed := verify(csrfWire, registration)
 	if status != http.StatusOK || string(replayed["activated"]) != "false" || string(replayed["replayed"]) != "true" || string(replayed["commandID"]) != `"`+string(command)+`"` {
 		t.Fatal("verify retry was not metadata only", status, string(replayed["error"]))
@@ -271,6 +317,22 @@ func (p *referenceSecurityKeyEnrollmentFixture) prove(t *testing.T, ctx context.
 	}
 	if factors, active := confirmed(); factors != 1 || active != 1 {
 		t.Fatal("retries changed the confirmed factor", factors, active)
+	}
+	if p.export != nil {
+		sessions, err := features.Sessions()
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := p.export.prove(t, ctx, f, features, c, organizationHumanFromSession(t, ctx, sessions, cookies, csrfWire))
+		keys := 0
+		for _, row := range rows {
+			if row.Kind == "security-key" && row.Label == "" {
+				keys++
+			}
+		}
+		if keys != 2 {
+			t.Fatal("the confirmed key and the pending enrollment were not both exported", rows)
+		}
 	}
 	p.proven = true
 }

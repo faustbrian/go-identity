@@ -40,10 +40,28 @@ func TestReferencePostgresTOTPTrustedDevicePrivacyExport(t *testing.T) {
 	}
 }
 
+// The factors-and-devices profile exports the same genuine TOTP factor with
+// its label (empty: this graph selects no TOTP management) beside the
+// label-less trusted device, exactly those two rows.
+func TestReferencePostgresTOTPTrustedDeviceFactorsPrivacyExport(t *testing.T) {
+	fixture := &referenceMFADevicePrivacyExportFixture{revocation: referenceTrustedDeviceRevokeFixture{http: true}, factors: true}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{
+		postgresBaseline: true, mfaEnrollment: true, passwordMFA: true,
+		passwordTOTPTrustedDevice: &referencePasswordTOTPTrustedDeviceFixture{trustRequested: true},
+		mfaDevicePrivacyExport:    fixture,
+	}, true)
+	if !fixture.completed {
+		t.Fatal("selected genuine TOTP/device factors export witness did not run")
+	}
+}
+
 type referenceMFADevicePrivacyExportFixture struct {
 	revocation  referenceTrustedDeviceRevokeFixture
 	exportActor organizationTestHuman
 	completed   bool
+	// factors selects the factors-and-devices profile, whose factor rows
+	// carry labels, instead of the TOTP-and-device one.
+	factors bool
 }
 
 func (p *referenceMFADevicePrivacyExportFixture) configure(t *testing.T, c *reference.StoreConfiguration, dependencies reference.ReferenceDependencies, worker deliverypg.WorkerConfig, origin string) {
@@ -149,12 +167,13 @@ func (p *referenceMFADevicePrivacyExportFixture) install(t *testing.T, ctx conte
 }
 
 type referenceMFADevicePortableRow struct {
-	ID        string `json:"id"`
-	Kind      string `json:"kind"`
-	CreatedAt string `json:"created_at"`
+	ID        string  `json:"id"`
+	Kind      string  `json:"kind"`
+	CreatedAt string  `json:"created_at"`
+	Label     *string `json:"label,omitempty"`
 }
 
-func captureReferenceMFADeviceMetadata(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, factor mfa.FactorID) ([]byte, mfa.TrustedDeviceID) {
+func captureReferenceMFADeviceMetadata(t *testing.T, ctx context.Context, f liveStores, user identity.UserID, factor mfa.FactorID, labels bool) ([]byte, mfa.TrustedDeviceID) {
 	t.Helper()
 	var referenced bool
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM identity_mfa.factor_references WHERE tenant_id=$1 AND user_id=$2 AND factor_id=$3 AND method='totp')`, otpTenant, string(user), string(factor)).Scan(&referenced); err != nil || !referenced {
@@ -162,10 +181,10 @@ func captureReferenceMFADeviceMetadata(t *testing.T, ctx context.Context, f live
 	}
 	// The independent oracle reads only the portable allowlist from the actual
 	// two writers. No secret, digest, session payload or expected ID is seeded.
-	rows, err := f.pool.Raw().Query(ctx, `SELECT id,kind,created_at FROM (
- SELECT factor_id AS id,'totp' AS kind,created_at FROM identity_mfa.totp_factors WHERE tenant_id=$1 AND user_id=$2
+	rows, err := f.pool.Raw().Query(ctx, `SELECT id,kind,created_at,label FROM (
+ SELECT t.factor_id AS id,'totp' AS kind,t.created_at,COALESCE(to_jsonb(t)->>'label','') AS label FROM identity_mfa.totp_factors t WHERE t.tenant_id=$1 AND t.user_id=$2
  UNION ALL
- SELECT device_id AS id,'trusted-device' AS kind,issued_at AS created_at FROM identity_mfa.trusted_devices WHERE tenant_id=$1 AND user_id=$2
+ SELECT device_id AS id,'trusted-device' AS kind,issued_at AS created_at,'' FROM identity_mfa.trusted_devices WHERE tenant_id=$1 AND user_id=$2
 ) portable ORDER BY id COLLATE "C" LIMIT 3`, otpTenant, string(user))
 	if err != nil {
 		t.Fatal(err)
@@ -176,8 +195,12 @@ func captureReferenceMFADeviceMetadata(t *testing.T, ctx context.Context, f live
 	for rows.Next() {
 		var row referenceMFADevicePortableRow
 		var at time.Time
-		if err := rows.Scan(&row.ID, &row.Kind, &at); err != nil {
+		var label string
+		if err := rows.Scan(&row.ID, &row.Kind, &at, &label); err != nil {
 			t.Fatal(err)
+		}
+		if labels && row.Kind == "totp" {
+			row.Label = &label
 		}
 		if _, err := identity.ParseCommandID(row.ID); err != nil || at.IsZero() || at.Nanosecond()%1000 != 0 {
 			t.Fatal("actual factor/device lost its opaque ID or persisted creation instant")
@@ -244,7 +267,7 @@ func (p *referenceMFADevicePrivacyExportFixture) prove(t *testing.T, ctx context
 	if p.exportActor.user != target.user || p.exportActor.sessionID == "" || p.exportActor.sessionID == owner.SessionID {
 		t.Fatal("export and device revocation lost distinct genuine same-subject sessions")
 	}
-	expected, device := captureReferenceMFADeviceMetadata(t, ctx, f, target.user, factor)
+	expected, device := captureReferenceMFADeviceMetadata(t, ctx, f, target.user, factor, p.factors)
 	// Obtain the real one-use revoke proof before claiming the worker. Waiting
 	// for another TOTP period must not consume the original 30-second lease.
 	proof := p.revocation.stepUp(t, ctx, f, features, client, base, origin, factor, secret, bearer, csrf, owner)
@@ -253,6 +276,9 @@ func (p *referenceMFADevicePrivacyExportFixture) prove(t *testing.T, ctx context
 		t.Fatal(err)
 	}
 	projections := []kernel.Contributor{mfapg.NewMFADevicesPrivacyExportContributor()}
+	if p.factors {
+		projections = []kernel.Contributor{mfapg.NewMFAFactorsDevicesPrivacyExportContributor()}
+	}
 	for _, owner := range identity.PrivacyExportContributorsV1() {
 		if owner != "identity/mfa" {
 			projections = append(projections, referenceLocalErasureAbsentProjection{owner: owner})
@@ -310,7 +336,7 @@ func (p *referenceMFADevicePrivacyExportFixture) prove(t *testing.T, ctx context
 	if err := f.pool.Raw().QueryRow(ctx, `SELECT position FROM identity.lifecycle_positions WHERE tenant_id=$1 AND user_id=$2`, otpTenant, string(target.user)).Scan(&frontier); err != nil || frontier <= cut.Checkpoint.Position {
 		t.Fatal("later actual device revocation did not advance beyond the captured combined cut", err)
 	}
-	after, retainedDevice := captureReferenceMFADeviceMetadata(t, ctx, f, target.user, factor)
+	after, retainedDevice := captureReferenceMFADeviceMetadata(t, ctx, f, target.user, factor, p.factors)
 	if retainedDevice != device || !bytes.Equal(after, expected) {
 		t.Fatal("real device revocation replaced retained opaque identity or original creation metadata")
 	}
@@ -327,7 +353,14 @@ func (p *referenceMFADevicePrivacyExportFixture) prove(t *testing.T, ctx context
 		t.Fatal("combined fragment lost its distinct original TOTP and trusted-device rows")
 	}
 	for _, row := range portable {
-		if len(row) != 3 || row["id"] == nil || row["kind"] == nil || row["created_at"] == nil {
+		fields := 3
+		if p.factors && string(row["kind"]) == `"totp"` {
+			fields = 4
+			if string(row["label"]) != `""` {
+				t.Fatal("the factors profile lost the TOTP factor's label", string(row["label"]))
+			}
+		}
+		if len(row) != fields || row["id"] == nil || row["kind"] == nil || row["created_at"] == nil {
 			t.Fatal("combined portable metadata exposed a secret, digest or other nonportable field")
 		}
 	}

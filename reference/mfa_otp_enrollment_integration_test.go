@@ -41,6 +41,16 @@ func TestReferencePostgresOTPEnrollmentWithoutLogin(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true, mfaOTPEnrollmentOnly: true}, true)
 }
 
+// A genuinely enrolled OTP factor exports through the MFA factors profile as
+// exactly one otp row with its (empty) label.
+func TestReferencePostgresOTPFactorsPrivacyExport(t *testing.T) {
+	export := &referenceMFAFactorsPrivacyExportFixture{rows: 1}
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, mfaOTPEnrollment: true, mfaOTPEnrollmentOnly: true, mfaOTPFactorsExport: export}, true)
+	if !export.completed {
+		t.Fatal("the OTP factors export journey was not reached")
+	}
+}
+
 func configureReferenceMFAOTPEnrollment(t *testing.T, c *reference.StoreConfiguration, origin string, standalone bool, maximumSends uint32) {
 	t.Helper()
 	configureReferencePasswordMFA(t, c, origin)
@@ -280,6 +290,17 @@ func proveReferenceMFAOTPEnrollment(t *testing.T, ctx context.Context, f liveSto
 	if f.mfaOTPEnrollmentOnly {
 		if owner, err := features.PasswordOTP(); err == nil || owner != nil {
 			t.Fatal("enrollment selected an unrequested login method")
+		}
+		if f.otpFactorsExport != nil {
+			sessions, err := features.Sessions()
+			if err != nil {
+				t.Fatal(err)
+			}
+			rows := f.otpFactorsExport.prove(t, ctx, f, features, f.config, organizationHumanFromSession(t, ctx, sessions, cookies, csrfWire))
+			if len(rows) != 1 || rows[0].Kind != "otp" || rows[0].ID != string(pending.Enrollment.ID) || rows[0].Label != "" {
+				t.Fatal("the confirmed OTP factor was not exported as exactly one row", rows)
+			}
+			return
 		}
 		if f.config.MFAOTPEnrollment.Listing {
 			proveRegistrationSessionLogout(t, ctx, client, base, origin, cookies, csrfWire, bindings.SessionID, f, features)

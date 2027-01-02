@@ -123,9 +123,12 @@ type liveStores struct {
 	mfaOTPActiveCase               string
 	mfaOTPEnrollment               bool
 	mfaOTPEnrollmentOnly           bool
-	mfaOTPEnrollmentLocale         *referenceMFAOTPEnrollmentLocaleFixture
-	organizationMFARead            func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
-	organizationMFAReadHTTP        organizationMFAReadHTTPWitness
+	// otpFactorsExport exports the account's factors through the MFA
+	// factors profile after a standalone OTP enrollment.
+	otpFactorsExport        *referenceMFAFactorsPrivacyExportFixture
+	mfaOTPEnrollmentLocale  *referenceMFAOTPEnrollmentLocaleFixture
+	organizationMFARead     func(*testing.T, context.Context, liveStores, session.Credential, identity.UserID)
+	organizationMFAReadHTTP organizationMFAReadHTTPWitness
 	// organizationOTPBearerSelection recomposes the completed password/OTP
 	// graph as a bearer graph and selects an organization with the OTP factor.
 	organizationOTPBearerSelection func(t *testing.T, ctx context.Context, user identity.UserID, factor mfa.FactorID, address string)
