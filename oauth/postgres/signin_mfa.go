@@ -43,6 +43,13 @@ type SigninMFAConfig struct {
 	IssuerURL      string
 	Issuer         capabilitypg.IssuerConfig
 	Custody        capabilitypg.IssuancePreparationConfig
+	// CallbackHandoff also continues enrolled users signing in through the
+	// redirect and form-post callbacks, whose HTTP owner must hand the
+	// challenge bearer to the app (the oauth MFA handoff). Leave it false
+	// unless that handoff is composed: those callbacks then refuse enrolled
+	// users without sealing a challenge. Signin-token and popup complete
+	// always continue.
+	CallbackHandoff bool
 }
 
 // Format redacts all deployment and key configuration.
@@ -67,6 +74,8 @@ type signinMFAComposition struct {
 	issuerURL   string
 	issuer      *capabilitypg.Issuer
 	codec       *capabilitypg.IssuancePreparationCodec
+	// handoff continues the redirect and form-post callbacks too.
+	handoff bool
 }
 
 // WithMFA returns a copy of the completion service that continues enrolled
@@ -102,7 +111,7 @@ func (s *SigninCompletionService) WithMFA(c SigninMFAConfig) (*SigninCompletionS
 		return nil, err
 	}
 	copied := *s
-	copied.mfa = &signinMFAComposition{methods: methods, lifetime: c.Lifetime, maxAttempts: c.MaxAttempts, issuerURL: c.IssuerURL, issuer: issuer, codec: codec}
+	copied.mfa = &signinMFAComposition{methods: methods, lifetime: c.Lifetime, maxAttempts: c.MaxAttempts, issuerURL: c.IssuerURL, issuer: issuer, codec: codec, handoff: c.CallbackHandoff}
 	return &copied, nil
 }
 

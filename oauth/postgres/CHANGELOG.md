@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add `SigninMFAConfig.CallbackHandoff`. With it, the redirect and
+  form-post callbacks also continue an enrolled user into the OAuth MFA
+  challenge, for an HTTP owner that hands the bearer to the app; without it
+  they keep refusing without sealing one.
+
 - Popup complete now also continues an enrolled user into the OAuth MFA
   challenge, since its POST response can deliver the bearer; the redirect
   and form-post callbacks still refuse without sealing one.
