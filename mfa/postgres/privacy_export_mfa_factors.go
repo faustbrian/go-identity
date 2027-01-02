@@ -156,7 +156,7 @@ func (p mfaFactorsPrivacyExportContributor) CapturePrivacyExportFragment(ctx con
 // the database holds. A method whose storage is absent has no rows; a
 // reference to it is then unmatched and fails.
 const privacyMFAFactorsExportStorageSQL = `SELECT pg_catalog.to_regclass('identity_mfa.otp_factors') IS NOT NULL,
- pg_catalog.to_regclass('identity_mfa.security_key_enrollments') IS NOT NULL AND pg_catalog.to_regclass('identity_mfa.security_key_factors') IS NOT NULL`
+ pg_catalog.to_regclass('identity_mfa.security_key_enrollments') IS NOT NULL,pg_catalog.to_regclass('identity_mfa.security_key_factors') IS NOT NULL`
 
 func readPrivacyMFAFactorsExportStorage(rows *kernel.WorkRows) (otp, keys bool, err error) {
 	defer rows.Close()
@@ -166,13 +166,27 @@ func readPrivacyMFAFactorsExportStorage(rows *kernel.WorkRows) (otp, keys bool, 
 		}
 		return false, false, identity.UnavailableError{}
 	}
-	if err := rows.Scan(&otp, &keys); err != nil {
+	var enrollments, confirmed bool
+	if err := rows.Scan(&otp, &enrollments, &confirmed); err != nil {
 		return false, false, err
 	}
 	if rows.Next() {
 		return false, false, identity.UnavailableError{}
 	}
-	return otp, keys, rows.Err()
+	if err := rows.Err(); err != nil {
+		return false, false, err
+	}
+	return privacyMFAFactorsExportStorage(otp, enrollments, confirmed)
+}
+
+// privacyMFAFactorsExportStorage decides the readable methods. Security-key
+// enrollments without their confirmed-factor table would hide pending keys
+// behind the removed-key skip, so that storage is refused.
+func privacyMFAFactorsExportStorage(otp, enrollments, confirmed bool) (bool, bool, error) {
+	if enrollments != confirmed {
+		return false, false, identity.UnavailableError{}
+	}
+	return otp, enrollments, nil
 }
 
 // privacyMFAFactorsExportProjection selects the projection over the

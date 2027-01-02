@@ -67,24 +67,28 @@ func TestPrivacyMFAFactorsExportProjectsEveryMethodWithLabels(t *testing.T) {
 	if _, _, err := encodePrivacyMFAFactorsExport([]privacyMFAFactorsExportRow{{referenceID: "not-an-opaque-id", referenceMethod: "security-key"}}, nil); err == nil {
 		t.Fatal("a removed key with an invalid reference ID was skipped")
 	}
-	many := make([]privacyMFAFactorsExportRow, 0, 100)
-	manyDevices := make([]privacyMFADeviceExportRow, 0, 100)
-	for i := range 100 {
-		id := "AAAAAAAAAAAAAAAAAAA" + string(rune('B'+i/26)) + string(rune('A'+i%26)) + "A"
-		many = append(many, privacyMFAFactorsTestRow(id, "totp", "", at))
-		manyDevices = append(manyDevices, privacyMFADeviceExportRow{id: id, issuedAt: pgtype.Timestamptz{Time: at, Valid: true}, matched: true})
+	// 101 distinct ascending IDs: removing the bound would admit every
+	// over-bound row below.
+	id := func(i int) string {
+		return "AAAAAAAAAAAAAAAAAAA" + string(rune('B'+i/26)) + string(rune('A'+i%26)) + "A"
 	}
-	if _, n, err := encodePrivacyMFAFactorsExport(many, nil); err != nil || n != 100 {
+	var factors101 []privacyMFAFactorsExportRow
+	var devices101 []privacyMFADeviceExportRow
+	for i := range 101 {
+		factors101 = append(factors101, privacyMFAFactorsTestRow(id(i), "totp", "", at))
+		devices101 = append(devices101, privacyMFADeviceExportRow{id: id(i), issuedAt: pgtype.Timestamptz{Time: at, Valid: true}, matched: true})
+	}
+	if _, n, err := encodePrivacyMFAFactorsExport(factors101[:100], nil); err != nil || n != 100 {
 		t.Fatal("100 factors, the bound, were refused", err)
 	}
-	if _, _, err := encodePrivacyMFAFactorsExport(many[:60], manyDevices[60:]); err != nil {
+	if _, _, err := encodePrivacyMFAFactorsExport(factors101, nil); err == nil {
+		t.Fatal("101 distinct ascending factors were exported")
+	}
+	if _, n, err := encodePrivacyMFAFactorsExport(factors101[:60], devices101[60:100]); err != nil || n != 100 {
 		t.Fatal("100 combined rows, the bound, were refused", err)
 	}
-	if _, _, err := encodePrivacyMFAFactorsExport(many[:60], manyDevices[59:]); err == nil {
-		t.Fatal("101 combined factors and devices were exported")
-	}
-	if _, _, err := encodePrivacyMFAFactorsExport(append(many, valid), nil); err == nil {
-		t.Fatal("101 factors were exported")
+	if _, _, err := encodePrivacyMFAFactorsExport(factors101[:60], devices101[60:101]); err == nil {
+		t.Fatal("101 distinct ascending factors and devices were exported")
 	}
 	if NewMFAFactorsPrivacyExportContributor().Descriptor() != NewTOTPPrivacyExportContributor().Descriptor() || NewMFAFactorsDevicesPrivacyExportContributor().Descriptor() != NewMFADevicesPrivacyExportContributor().Descriptor() {
 		t.Fatal("the factors profiles do not share the MFA export contract")
@@ -101,6 +105,17 @@ func TestPrivacyMFAFactorsExportReadsInstalledStorage(t *testing.T) {
 		}
 		if !strings.Contains(q, "identity_mfa.totp_factors") || !strings.Contains(q, "FULL JOIN native") {
 			t.Fatal("the projection lost its TOTP partition or reference join", c)
+		}
+	}
+}
+
+// Security-key storage is readable only whole: enrollments without the
+// confirmed-factor table, or the reverse, refuse.
+func TestPrivacyMFAFactorsExportRefusesPartialSecurityKeyStorage(t *testing.T) {
+	for _, c := range []struct{ enrollments, confirmed, ok bool }{{true, true, true}, {false, false, true}, {true, false, false}, {false, true, false}} {
+		_, keys, err := privacyMFAFactorsExportStorage(true, c.enrollments, c.confirmed)
+		if (err == nil) != c.ok || err == nil && keys != c.enrollments {
+			t.Fatal("partial security-key storage was not refused", c, keys, err)
 		}
 	}
 }

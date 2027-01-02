@@ -154,8 +154,8 @@ func TestPrivacyMFAFactorsExportManagedLabelsPostgres(t *testing.T) {
 			t.Fatal("seed", err)
 		}
 	}
-	var otp, keys bool
-	if err := f.pool.Raw().QueryRow(f.ctx, privacyMFAFactorsExportStorageSQL).Scan(&otp, &keys); err != nil || !otp || keys {
+	var otp, keys, confirmed bool
+	if err := f.pool.Raw().QueryRow(f.ctx, privacyMFAFactorsExportStorageSQL).Scan(&otp, &keys, &confirmed); err != nil || !otp || keys || confirmed {
 		t.Fatal("the fixture's storage is not TOTP and OTP without security keys", otp, keys, err)
 	}
 	rows, err := f.pool.Raw().Query(f.ctx, privacyMFAFactorsExportProjection(otp, keys), "tenant-a", "label-target", int32(privacyTOTPExportMaximumRows+1))
@@ -217,8 +217,8 @@ func TestPrivacyMFAFactorsExportTOTPOnlyStoragePostgres(t *testing.T) {
 			t.Fatal("the projection over every method's table ran without their storage")
 		}
 	}
-	var otp, keys bool
-	if err := f.pool.Raw().QueryRow(f.ctx, privacyMFAFactorsExportStorageSQL).Scan(&otp, &keys); err != nil || otp || keys {
+	var otp, keys, confirmed bool
+	if err := f.pool.Raw().QueryRow(f.ctx, privacyMFAFactorsExportStorageSQL).Scan(&otp, &keys, &confirmed); err != nil || otp || keys || confirmed {
 		t.Fatal("the storage probe did not report TOTP-only storage", otp, keys, err)
 	}
 	rows, err := f.pool.Raw().Query(f.ctx, privacyMFAFactorsExportProjection(otp, keys), args...)

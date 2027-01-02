@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The MFA factors privacy export refuses a database holding security-key
+  enrollments without the confirmed-factor table, or the reverse, instead
+  of silently omitting pending keys.
+
 - The MFA factors privacy export profiles read OTP and security-key
   factors only where their storage is installed. Before, a database
   without that storage (a TOTP-only graph, for one) refused every export
