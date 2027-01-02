@@ -590,6 +590,20 @@ func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	if crossed.StatusCode == http.StatusOK || sessions() != before {
 		t.Fatal("another browser completed the redirect MFA continuation", crossed.StatusCode)
 	}
+	// A stolen handoff cookie without its flow: the same bearer in another
+	// browser is refused by the consumed-browser fence before the code is
+	// compared, so the flow's own browser still completes with that code.
+	thief := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
+	target, err = url.Parse(endpoint + "/v1/mfa/totp-verify")
+	if err != nil {
+		t.Fatal(err)
+	}
+	thief.client.Jar.SetCookies(target, []*http.Cookie{{Name: handoff.Name, Value: handoff.Value, Path: "/v1/mfa", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}})
+	stolen := verify(thief, "FBQUFBQUFBQUFBQUFBQUFA")
+	_ = stolen.Body.Close()
+	if stolen.StatusCode == http.StatusOK || sessions() != before {
+		t.Fatal("a stolen handoff cookie completed another browser's continuation", stolen.StatusCode)
+	}
 	// The browser's own jar sends the handoff cookie to /v1/mfa.
 	done := verify(b, "ExMTExMTExMTExMTExMTEw")
 	doneWire, err := io.ReadAll(done.Body)
