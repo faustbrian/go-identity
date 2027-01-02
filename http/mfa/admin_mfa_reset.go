@@ -155,8 +155,8 @@ func NewAdminMFAResetHandlerWithMiddleware(c AdminMFAResetConfig, middleware []i
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.facts = facts
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.key = key

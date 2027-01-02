@@ -249,9 +249,8 @@ func newSecurityKeyStepUpHandler(c SecurityKeyStepUpConfig, verify bool, m []ide
 			if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			var cookiePresent bool
-			s.bearer, cookiePresent, err = decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !cookiePresent {
+			s.bearer, err = decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.csrf, _, err = identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)

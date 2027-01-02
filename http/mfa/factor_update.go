@@ -237,16 +237,16 @@ func newFactorMutationHandler(c FactorUpdateConfig, m []identityhttp.MiddlewareD
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.base.facts = facts
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.base.key = key
 			if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			s.base.bearer, present, err = decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			s.base.bearer, err = decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.base.csrf, _, err = identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)

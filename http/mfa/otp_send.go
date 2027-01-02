@@ -185,8 +185,8 @@ func newOTPSendHandler(c OTPSendConfig, oauth bool, m []identityhttp.MiddlewareD
 			if oauth && !variant {
 				return s, identityhttp.ErrInvalidInput
 			}
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			facts, err := network.Resolve(r)
@@ -199,12 +199,12 @@ func newOTPSendHandler(c OTPSendConfig, oauth bool, m []identityhttp.MiddlewareD
 			if _, err := origin.Check(r); err != nil {
 				return s, rejection{status: 403, code: "origin_denied"}
 			}
-			browser, present, err := decoder.CookieBearer(r, "__Host-identity_flow", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			browser, err := decoder.RequiredCookieBearer(r, "__Host-identity_flow")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			deviceCookie, present, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			deviceCookie, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			device, err := devices.Resolve(r.Context(), c.Now(), facts.TenantID(), facts.Origin(), deviceCookie.Token())

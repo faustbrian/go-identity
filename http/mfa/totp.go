@@ -334,12 +334,12 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			if _, err = origin.Check(r); err != nil {
 				return s, rejection{status: 403, code: "origin_denied"}
 			}
-			browser, present, err := decoder.CookieBearer(r, "__Host-identity_flow", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			browser, err := decoder.RequiredCookieBearer(r, "__Host-identity_flow")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			deviceCookie, present, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			deviceCookie, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			device, err := devices.Resolve(r.Context(), c.Now(), facts.TenantID(), facts.Origin(), deviceCookie.Token())

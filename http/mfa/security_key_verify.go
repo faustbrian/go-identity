@@ -149,9 +149,8 @@ func NewSecurityKeyVerifyHandlerWithMiddleware(c SecurityKeyVerifyConfig, middle
 			if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			var present bool
-			s.bearer, present, err = decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			s.bearer, err = decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.csrf, _, err = identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
