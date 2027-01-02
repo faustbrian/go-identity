@@ -305,6 +305,12 @@ func (c LogoutConfig) serveLogoutStart(w http.ResponseWriter, r *http.Request, s
 	writeProviderAccountJSON(w, http.StatusOK, out)
 }
 
+// logoutQueryCheckpoint runs just before completion reads its query. The
+// same query already passed the credential envelope, so only a cancellation
+// arriving in between can refuse it; internal tests cancel here to pin that
+// outcome. Production never replaces it.
+var logoutQueryCheckpoint = func(context.Context) {}
+
 func (c LogoutConfig) decodeLogoutComplete(r *http.Request, network *identityhttp.NetworkResolver, decoder *identityhttp.RequestDecoder, origins *identityhttp.OriginGuard) (s logoutCompleteState, err error) {
 	if r.Method != http.MethodGet || r.URL.Path != logoutCompletePath || r.URL.EscapedPath() != logoutCompletePath || r.URL.RawQuery == "" || len(r.Trailer) != 0 || r.ContentLength > 0 {
 		return s, identityhttp.ErrInvalidInput
@@ -324,6 +330,7 @@ func (c LogoutConfig) decodeLogoutComplete(r *http.Request, network *identityhtt
 			return s, identity.ForbiddenError{}
 		}
 	}
+	logoutQueryCheckpoint(r.Context())
 	if _, err := decoder.Query(r); err != nil {
 		return s, identityhttp.ErrInvalidInput
 	}
