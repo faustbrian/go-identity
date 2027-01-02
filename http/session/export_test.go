@@ -121,3 +121,9 @@ func TransferredDecode(r *http.Request, network identityhttp.NetworkConfig, targ
 // the cursor may carry, so tests check cursors against the handler's own
 // rule instead of a copy of it.
 func AdminSessionListID(value string) bool { return adminSessionListID(value) }
+
+// UnprotectedPipeline returns the operation pipeline inside a protected
+// handler, without the response owner that installs its delivery state.
+func UnprotectedPipeline(h http.Handler) http.Handler {
+	return h.(*protectedPipeline).pipeline
+}
