@@ -48,6 +48,21 @@ func NewCredential(kind CredentialKind, token Token) (Credential, error) {
 	return Credential{kind: kind, token: token}, nil
 }
 
+// ParseCredential parses wire with ParseToken and selects kind for it, so a
+// transport has one refusal for an unusable credential instead of a parse
+// and a selection that can each fail. It grants no session authority and does
+// not reveal or consume the token.
+func ParseCredential(kind CredentialKind, wire string) (Credential, error) {
+	if kind != CredentialCookie && kind != CredentialBearer {
+		return Credential{}, ErrInvalidInput
+	}
+	token, err := ParseToken(wire)
+	if err != nil {
+		return Credential{}, err
+	}
+	return Credential{kind: kind, token: token}, nil
+}
+
 // Kind returns the retained transport; zero returns zero.
 func (c Credential) Kind() CredentialKind { return c.kind }
 
