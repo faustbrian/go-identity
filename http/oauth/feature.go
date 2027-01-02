@@ -38,8 +38,9 @@ type SessionReader interface {
 // Config selects one explicitly configured query provider at its exact
 // callback URL, not a provider selected by inbound issuer/host. This finite
 // profile supports cookie explicit-self linking, with existing-account signin
-// callback only when Signin is explicitly configured. Hybrid and form-post are
-// not enabled; direct-token and popup signin are separate opt-in routes. Compose each chosen operation
+// callback only when Signin is explicitly configured. Hybrid is not enabled;
+// a form_post provider links through FormPostLink and the form-post route,
+// and direct-token and popup signin are separate opt-in routes. Compose each chosen operation
 // explicitly with NewFeature. All services/clock/limiter are borrowed and must
 // be prompt, bounded and concurrency-safe. Construction performs no IO.
 type Config struct {
@@ -67,6 +68,15 @@ type Config struct {
 	// transaction's state and nonce for a signed-in platform client instead
 	// of a provider redirect. False refuses every mode member.
 	LinkTokenMode bool
+	// FormPostLink completes explicit links of a form_post provider
+	// (Provider.ResponseMode "form_post", returning to
+	// /v1/oauth/callback/form-post). On link-start it is unused: the start
+	// delivers the transaction's correlation in the path-scoped frontchannel
+	// cookie. On the callback it replaces Callback: GET /v1/oauth/callback
+	// with no query presents the sealed result from the form_post link result
+	// cookie together with the session cookie. It is required for a form_post
+	// callback and refused otherwise.
+	FormPostLink oauth.FormPostLink
 }
 
 // FeatureConfig selects operations independently; nil advertises no operation.
@@ -79,8 +89,10 @@ type FeatureConfig struct {
 	// It requires SigninStart with TokenMode in the same composition.
 	SigninToken *SigninTokenConfig
 	// FormPostCallback selects POST /v1/oauth/callback/form-post for a
-	// form_post provider. It requires SigninStart with that provider in the
-	// same composition, and a form_post SigninStart requires it.
+	// form_post provider. It requires a form_post SigninStart (with its
+	// Complete) or a form_post LinkStart (with its Link, and Callback for the
+	// same provider with the same FormPostLink owner and session cookie) in
+	// the same composition, and each of those requires it.
 	FormPostCallback *FormPostCallbackConfig
 	// PopupComplete selects POST /v1/oauth/popup-complete for popup-mode
 	// starts. It requires SigninStart with PopupMode and a Callback whose
@@ -269,6 +281,14 @@ func missing(v any) bool {
 }
 
 func newHandler(c Config, callback bool) (http.Handler, error) {
+	formPost := c.Provider.ResponseMode == "form_post"
+	// Only a form_post callback completes through FormPostLink.
+	if callback && formPost == missing(c.FormPostLink) || !callback && !missing(c.FormPostLink) {
+		return nil, identityhttp.ErrInvalidInput
+	}
+	if callback && formPost {
+		return newFormPostLinkCallbackHandler(c)
+	}
 	if callback && c.Signin != nil {
 		return newSigninCallbackHandler(c)
 	}
@@ -298,14 +318,28 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 		return nil, err
 	}
 	redirect, err := url.Parse(c.Provider.RedirectURI)
-	if err != nil || redirect.String() != string(c.Origin)+"/v1/oauth/callback" || c.Provider.ID == "" {
+	if err != nil || c.Provider.ID == "" {
 		return nil, identityhttp.ErrInvalidInput
 	}
-	selectedOAuth2, err := snapshotQueryProfile(c.Provider, c.OAuth2)
-	if err != nil {
-		return nil, identityhttp.ErrInvalidInput
+	// A form_post link start returns to the form_post callback and delivers
+	// its one-use correlation in the path-scoped frontchannel cookie; the
+	// session cookie never reaches the provider's cross-site POST.
+	var frontchannel session.FrontchannelCookiePolicy
+	if formPost {
+		frontchannel, err = session.NewFrontchannelCookiePolicy(formPostCallbackPath)
+		if err != nil || c.OAuth2 != nil || c.LinkTokenMode || c.Provider.ValidateFormPostCallback() != nil || redirect.String() != string(c.Origin)+formPostCallbackPath {
+			return nil, identityhttp.ErrInvalidInput
+		}
+	} else {
+		if redirect.String() != string(c.Origin)+"/v1/oauth/callback" {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		selectedOAuth2, err := snapshotQueryProfile(c.Provider, c.OAuth2)
+		if err != nil {
+			return nil, identityhttp.ErrInvalidInput
+		}
+		c.OAuth2 = selectedOAuth2
 	}
-	c.OAuth2 = selectedOAuth2
 	path, action := "/v1/account/link-start", "identity.account.link-start"
 	if callback {
 		path, action = "/v1/oauth/callback", "identity.oauth.callback"
@@ -489,6 +523,28 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 				}{out.State, out.Nonce, out.TransactionID, out.ExpiresAt})
 				return
 			}
+			if formPost != validFormPostCorrelation(out.FormPostCorrelation) || !formPost && out.FormPostCorrelation.Token() != "" {
+				reject(w, r, identityhttp.ErrUnavailable)
+				return
+			}
+			if formPost {
+				// The transaction's correlation, scoped to the form_post
+				// callback path, expiring with the transaction and at most in
+				// five minutes; it is never renewed.
+				now := c.Now()
+				expires := out.ExpiresAt
+				if limit := now.Add(5 * time.Minute); limit.Before(expires) {
+					expires = limit
+				}
+				// #nosec G124 -- the frontchannel cookie is Secure, HttpOnly and host-only; SameSite=None is required so the provider's cross-site form POST carries it, and it is scoped to the form_post callback path for at most five minutes.
+				cookie, err := frontchannel.Attributes(now, expires)
+				if err != nil {
+					reject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				cookie.Value = out.FormPostCorrelation.Token()
+				w.Header().Add("Set-Cookie", cookie.String())
+			}
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(struct {
 				RedirectURI   string    `json:"redirectURI"`
@@ -550,13 +606,39 @@ func validPopupComposition(c FeatureConfig) bool {
 	return reflect.DeepEqual(p.Provider, start.Provider) && reflect.DeepEqual(p.Provider, callback.Provider) && p.Origin == start.Origin && p.Origin == callback.Origin && p.FlowCookie == start.FlowCookie && p.FlowCookie == callback.Signin.FlowCookie && reflect.DeepEqual(p.Device, start.Device) && reflect.DeepEqual(p.Device, callback.Signin.Device) && p.Cookie == callback.Cookie && p.CSRFCookie == callback.Signin.CSRFCookie && p.Audience == callback.Signin.Audience && slices.Equal(p.CallbackAllowlist, start.CallbackAllowlist) && slices.Equal(p.CallbackAllowlist, callback.CallbackAllowlist)
 }
 
-// validFormPostComposition pairs a form_post signin-start with its callback
-// over one provider profile, origin and callback allowlist.
-func validFormPostComposition(c FeatureConfig) bool {
-	formPostStart := c.SigninStart != nil && c.SigninStart.Provider.ResponseMode == "form_post"
-	if c.FormPostCallback == nil {
-		return !formPostStart
+// validFormPostComposition pairs each form_post start with the form-post
+// callback over one provider profile, origin and callback allowlist: a
+// form_post signin-start with its Complete, and a form_post link-start with
+// its Link and the form_post link callback at GET /v1/oauth/callback, which
+// must use the same session cookie and native link owner.
+// sameFormPostLink reports whether both routes borrow one comparable native
+// link owner; an owner of a non-comparable type cannot be proved shared.
+func sameFormPostLink(a, b oauth.FormPostLink) bool {
+	if a == nil || b == nil || !reflect.TypeOf(a).Comparable() || !reflect.TypeOf(b).Comparable() {
+		return false
 	}
+	return a == b
+}
+
+func validFormPostComposition(c FeatureConfig) bool {
+	signin := c.SigninStart != nil && c.SigninStart.Provider.ResponseMode == "form_post"
+	link := c.LinkStart != nil && c.LinkStart.Provider.ResponseMode == "form_post"
+	linkCallback := c.Callback != nil && c.Callback.Provider.ResponseMode == "form_post"
 	f := c.FormPostCallback
-	return formPostStart && reflect.DeepEqual(f.Provider, c.SigninStart.Provider) && f.Origin == c.SigninStart.Origin && slices.Equal(f.CallbackAllowlist, c.SigninStart.CallbackAllowlist)
+	if f == nil {
+		return !signin && !link && !linkCallback
+	}
+	if !signin && !link || signin == missing(f.Complete) || link == missing(f.Link) || link != linkCallback {
+		return false
+	}
+	if signin && (!reflect.DeepEqual(f.Provider, c.SigninStart.Provider) || f.Origin != c.SigninStart.Origin || !slices.Equal(f.CallbackAllowlist, c.SigninStart.CallbackAllowlist)) {
+		return false
+	}
+	if link {
+		l, back := c.LinkStart, c.Callback
+		if !reflect.DeepEqual(f.Provider, l.Provider) || !reflect.DeepEqual(f.Provider, back.Provider) || f.Origin != l.Origin || f.Origin != back.Origin || f.Cookie != l.Cookie || f.Cookie != back.Cookie || !slices.Equal(f.CallbackAllowlist, l.CallbackAllowlist) || !slices.Equal(f.CallbackAllowlist, back.CallbackAllowlist) || !sameFormPostLink(f.Link, back.FormPostLink) {
+			return false
+		}
+	}
+	return true
 }

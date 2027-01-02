@@ -2,6 +2,7 @@ package oauthhttp
 
 import (
 	"encoding/json"
+	"strings"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/oauth"
@@ -75,6 +76,18 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 				responses["200"] = map[string]any{"description": "Popup-mode signin only: a bounded no-store HTML page, without cookies, redirect or exchange, whose single CSP-hashed static script posts {type, channel, result} or {type, channel, error:\"denied\"} to the opener at exactly the configured origin, or, only when there is no opener or postMessage threw, on a same-origin BroadcastChannel named after the channel (same-origin deployments only), then closes. Openers must check event.origin and event.source. result is the sealed popup result for popup-complete; no provider error text, token, session or identity appears in the page.", "headers": map[string]any{"Content-Security-Policy": map[string]any{"required": true, "schema": map[string]any{"const": popupPageCSP}}}, "content": map[string]any{"text/html": map[string]any{"schema": text(1, popupPageLimit)}}}
 			}
 		}
+		if c.Provider.ResponseMode == "form_post" {
+			definition["description"] = "Form_post explicit-self linking callback for the configured form_post provider. The form-post callback proved the link transaction's one-use correlation, recorded its single receipt and answered 303 here with the sealed provider form in the " + formPostLinkResultCookie + " cookie; the browser arrives with that cookie and its session cookie and no query. Shared provider/IP admission precedes native completion, which opens the sealed result for this tenant and provider, refuses it once expired (at most a minute after the POST), requires the form's state to name the same received transaction, proves the front-channel ID token before the code is exchanged, and links through the query callback's path: the session must own the transaction and the commit fences it. Completing a committed link again replays it. No state, code or provider parameter, idempotency header or fresh session lookup. Linking never issues a session."
+			definition["parameters"] = []any{}
+			definition["security"] = []any{map[string]any{schemeName: []string{}, "SocialFormPostLinkResult": []string{}}}
+			responses["303"].(map[string]any)["description"] = "Committed linking redirects to the original allowlisted success callback; a terminal provider refusal redirects to the original allowlisted error callback without an identity. No session cookie is issued."
+			clearing := map[string]any{"description": "Deletion of the " + formPostLinkResultCookie + " cookie, on every response including refusals.", "schema": text(1, 512)}
+			responses["303"].(map[string]any)["headers"].(map[string]any)["Set-Cookie"] = clearing
+			for _, code := range []string{"400", "403", "409", "429", "503"} {
+				responses[code].(map[string]any)["headers"] = map[string]any{"Set-Cookie": clearing}
+			}
+			responses["429"].(map[string]any)["headers"].(map[string]any)["Retry-After"] = map[string]any{"description": "Known provider/IP denial: bounded ceiling seconds.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}
+		}
 		if c.OAuth2 != nil {
 			definition["description"] = "Explicitly configured generic OAuth2 code/query/S256 callback. The sole configured provider's exact distinct callback and same-origin UserInfo facts bind native state; inbound data never selects a provider. The iss parameter is forbidden. Original browser, one-use state and native link/signin admission remain required. Only fresh committed signin delivers credentials; replay and denial emit none."
 		}
@@ -84,6 +97,10 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 		definition["requestBody"] = map[string]any{"required": true, "content": map[string]any{"application/json": map[string]any{"schema": map[string]any{"type": "object", "additionalProperties": false, "required": []string{"provider", "callback", "errorCallback", "scopes", "signupDisabled"}, "properties": map[string]any{"provider": map[string]any{"const": c.Provider.ID}, "callback": map[string]any{"type": "string", "enum": c.CallbackAllowlist}, "errorCallback": map[string]any{"type": "string", "enum": c.CallbackAllowlist}, "scopes": map[string]any{"const": c.Provider.Scopes}, "signupDisabled": map[string]any{"const": true}}}}}}
 		redirect := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"redirectURI", "transactionID", "expiresAt"}, "properties": map[string]any{"redirectURI": text(1, 16384), "transactionID": text(1, 128), "expiresAt": map[string]any{"type": "string", "format": "date-time"}}}
 		responses["200"] = response(redirect)
+		if c.Provider.ResponseMode == "form_post" {
+			definition["description"] = definition["description"].(string) + " The configured provider answers with form_post: the response also sets the one-transaction correlation in the Secure, HttpOnly, host-only, SameSite=None frontchannel cookie scoped to the form_post callback path, for at most five minutes and never renewed; the session cookie never reaches the provider's cross-site POST."
+			responses["200"].(map[string]any)["headers"] = map[string]any{"Set-Cookie": map[string]any{"description": "The frontchannel correlation cookie for this link transaction.", "schema": text(1, 512)}}
+		}
 		if c.LinkTokenMode {
 			body := definition["requestBody"].(map[string]any)["content"].(map[string]any)["application/json"].(map[string]any)["schema"].(map[string]any)
 			body["properties"].(map[string]any)["mode"] = map[string]any{"const": "token", "description": "Direct-token link start for a signed-in platform client: returns one-use state and nonce instead of a provider redirect. Only link-token completes it; the callback refuses it. Null and every other value are refused."}
@@ -97,6 +114,10 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 	schemes := []identityhttp.WireComponent{}
 	if !callback || c.Signin == nil || !missing(c.Callback) {
 		schemes = append(schemes, identityhttp.WireComponent{Name: schemeName, Definition: scheme})
+	}
+	if callback && c.Provider.ResponseMode == "form_post" {
+		result, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": formPostLinkResultCookie, "description": "Sealed form_post link result set by the form-post callback's 303: Secure, HttpOnly, host-only, SameSite=Lax, Path=/v1/oauth/callback exactly, at most a minute. Usable only with the session that owns its link transaction; never logged."})
+		schemes = append(schemes, identityhttp.WireComponent{Name: "SocialFormPostLinkResult", Definition: result})
 	}
 	return &identityhttp.WireOperation{Definition: wire, SecuritySchemes: append(schemes, signinSchemes...)}
 }
@@ -325,9 +346,22 @@ func wireFormPostCallback(c FormPostCallbackConfig) *identityhttp.WireOperation 
 	}}
 	success := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"code", "id_token", "state", "iss"}, "properties": map[string]any{"code": map[string]any{"type": "string", "minLength": 1, "maxLength": c.Provider.MaxCodeBytes, "writeOnly": true}, "id_token": map[string]any{"type": "string", "minLength": 5, "maxLength": c.Provider.MaxTokenBytes, "writeOnly": true}, "state": text(43, 43), "iss": map[string]any{"const": c.Provider.Issuer}, "user": map[string]any{"type": "string", "maxLength": 4096, "description": "Provider first-login extension; bounded and discarded."}}}
 	denial := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error", "state", "iss"}, "properties": map[string]any{"error": text(1, 256), "error_description": text(0, 1024), "error_uri": text(1, 2048), "state": text(43, 43), "iss": map[string]any{"const": c.Provider.Issuer}}}
+	description := "OAuth 2.0 Form Post Response Mode callback for the configured form_post OIDC provider, existing-account signin only. The provider's page POSTs exactly one closed variant: success with code, id_token, state and the RFC 9207 iss, or error with error, state and iss. Origin must be exactly the provider issuer's origin; the original browser is proved by the path-scoped SameSite=None frontchannel cookie holding the one-transaction correlation the form_post signin-start issued; a flow bearer there is a definite 403, and the device bound at that start is used. No Idempotency-Key, header CSRF, query or caller device. After one-use state reservation and before the code is exchanged, the front-channel ID token is proved: issuer, signature, audience, azp, the transaction nonce, time, subject and c_hash over the code; an unproven token, or an exchanged identity with another subject, is a definite 403 that closes the transaction. Account, collision, MFA and policy match the query callback."
+	if !missing(c.Link) {
+		description += " Explicit links: when the state names a form_post link transaction, provider/IP admission precedes attribution by that transaction's own correlation, and nothing is exchanged here. The single receipt is recorded by compare-and-set after the exact form is sealed, so a second POST for the transaction is a definite 403; a form too large to seal is refused without spending the transaction. The response is a 303 to GET /v1/oauth/callback that sets the sealed result in the " + formPostLinkResultCookie + " cookie (Secure, HttpOnly, host-only, SameSite=Lax, Path=/v1/oauth/callback exactly, at most a minute) and clears the frontchannel cookie; the session-bearing browser completes the link there."
+		if missing(c.Complete) {
+			description = strings.Replace(description, "existing-account signin only", "explicit account links only; signin transactions are a definite 403", 1)
+		}
+		redirectDescription += " A link transaction redirects to GET /v1/oauth/callback."
+		cookieDescription += " For a link transaction: the sealed result cookie and the frontchannel flow cookie deletion."
+		responses["303"] = map[string]any{"description": redirectDescription, "headers": map[string]any{
+			"Location":   map[string]any{"required": true, "schema": text(1, 2048)},
+			"Set-Cookie": map[string]any{"description": cookieDescription, "schema": text(1, 8192)},
+		}}
+	}
 	definition := map[string]any{
 		"operationId": formPostCallbackOperation,
-		"description": "OAuth 2.0 Form Post Response Mode callback for the configured form_post OIDC provider, existing-account signin only. The provider's page POSTs exactly one closed variant: success with code, id_token, state and the RFC 9207 iss, or error with error, state and iss. Origin must be exactly the provider issuer's origin; the original browser is proved by the path-scoped SameSite=None frontchannel cookie holding the one-transaction correlation the form_post signin-start issued; a flow bearer there is a definite 403, and the device bound at that start is used. No Idempotency-Key, header CSRF, query or caller device. After one-use state reservation and before the code is exchanged, the front-channel ID token is proved: issuer, signature, audience, azp, the transaction nonce, time, subject and c_hash over the code; an unproven token, or an exchanged identity with another subject, is a definite 403 that closes the transaction. Account, collision, MFA and policy match the query callback.",
+		"description": description,
 		"security":    []any{map[string]any{"SocialFormPostFrontchannel": []string{}}},
 		"parameters":  []any{map[string]any{"name": "Origin", "in": "header", "required": true, "schema": map[string]any{"type": "string", "minLength": 1, "maxLength": 1024}}},
 		"requestBody": map[string]any{"required": true, "content": map[string]any{"application/x-www-form-urlencoded": map[string]any{"schema": map[string]any{"oneOf": []any{success, denial}}}}},

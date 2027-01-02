@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- Add `FormPostCallbackConfig.Link` and `Config.FormPostLink` for explicit
+  account links of a form_post provider. A form_post link-start sets the
+  transaction's correlation in the path-scoped frontchannel cookie. The
+  form-post callback dispatches on the stored transaction: a link is
+  attributed by its own correlation after provider/IP admission, sealed,
+  and answered with a 303 to `GET /v1/oauth/callback` carrying the result
+  only in the `__Secure-identity_oauth_link_result` cookie (Secure,
+  HttpOnly, SameSite=Lax, Path=/v1/oauth/callback, Max-Age 60). That GET,
+  with no query, completes the link with the session cookie and clears the
+  result cookie on every response. Both responses send
+  `Referrer-Policy: no-referrer`. `FormPostCallbackConfig.Complete` may be
+  nil when Link is set. NewFeature refuses an incomplete form_post link
+  composition.
+
 - Add `SigninCallbackConfig.MFAHandoff`, `FormPostCallbackConfig.MFAHandoff`,
   `MFAHandoffCookie` and `MFAHandoffPath`. With MFAHandoff, the redirect and
   form-post callbacks answer an enrolled user's OAuth MFA challenge with a

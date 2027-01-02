@@ -432,14 +432,20 @@ func (*sharedCallbackDelivery) Format(s fmt.State, _ rune) {
 	_, _ = s.Write([]byte("oauthhttp.sharedCallbackDelivery(redacted)"))
 }
 
-type sharedCallbackHandler struct{ pipeline http.Handler }
+// sharedCallbackHandler admits only the pipeline's own delivery cookies and
+// Location on a 303. always holds Set-Cookie values sent on every response,
+// refusals included: the form_post link callback clears its result cookie.
+type sharedCallbackHandler struct {
+	pipeline http.Handler
+	always   []string
+}
 
 func (h *sharedCallbackHandler) WithOperationMiddleware(m []identityhttp.MiddlewareDescriptor) (http.Handler, error) {
 	bound, err := identityhttp.WithOperationMiddleware(h.pipeline, m)
 	if err != nil {
 		return nil, err
 	}
-	return &sharedCallbackHandler{pipeline: bound}, nil
+	return &sharedCallbackHandler{pipeline: bound, always: h.always}, nil
 }
 
 func (h *sharedCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -458,6 +464,9 @@ func (h *sharedCallbackHandler) ServeHTTP(w http.ResponseWriter, r *http.Request
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Referrer-Policy", "no-referrer")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+		for _, cookie := range h.always {
+			w.Header().Add("Set-Cookie", cookie)
+		}
 		if allowDelivery && !refused && delivery.redirect != "" {
 			w.Header().Set("Location", delivery.redirect)
 			for _, cookie := range delivery.cookies {

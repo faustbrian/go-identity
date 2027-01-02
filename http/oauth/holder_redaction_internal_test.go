@@ -31,6 +31,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{providerRefreshState{}, "oauthhttp.providerRefreshState(redacted)"},
 		{requestState{}, "oauthhttp.requestState(redacted)"},
 		{signinStartState{}, "oauthhttp.signinStartState(redacted)"},
+		{formPostLinkCallbackState{}, "oauthhttp.formPostLinkCallbackState(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()

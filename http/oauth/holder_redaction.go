@@ -132,3 +132,15 @@ func (signinStartState) MarshalJSON() ([]byte, error) {
 func (signinStartState) MarshalText() ([]byte, error) {
 	return nil, identityhttp.ErrInvalidInput
 }
+func (formPostLinkCallbackState) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "oauthhttp.formPostLinkCallbackState(redacted)")
+}
+func (formPostLinkCallbackState) LogValue() slog.Value {
+	return slog.StringValue("oauthhttp.formPostLinkCallbackState(redacted)")
+}
+func (formPostLinkCallbackState) MarshalJSON() ([]byte, error) {
+	return nil, identityhttp.ErrInvalidInput
+}
+func (formPostLinkCallbackState) MarshalText() ([]byte, error) {
+	return nil, identityhttp.ErrInvalidInput
+}

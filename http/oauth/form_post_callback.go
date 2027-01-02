@@ -42,6 +42,14 @@ type FormPostCallbackConfig struct {
 	// MFAHandoff answers an enrolled user's OAuth MFA challenge like the
 	// redirect callback's MFAHandoff.
 	MFAHandoff bool
+	// Link completes explicit account links of this provider. A callback
+	// whose state names a form_post link transaction is attributed and sealed
+	// by Link, never exchanged here: the handler answers 303 to GET
+	// /v1/oauth/callback with the sealed result in the form_post link result
+	// cookie, where the session-bearing browser completes the link. Nil
+	// refuses link transactions. Complete may be nil when Link is set, and
+	// then signin transactions are refused.
+	Link oauth.FormPostLink
 }
 
 // Format redacts borrowed owners.
@@ -63,6 +71,9 @@ type formPostCallbackState struct {
 	facts   identityhttp.NetworkFacts
 	request oauth.FormPostCallbackRequest
 	source  oauth.CallbackRateContext
+	// link and raw select the sealed link path with the exact form body.
+	link bool
+	raw  string
 }
 
 func (formPostCallbackState) Format(s fmt.State, _ rune) {
@@ -87,7 +98,7 @@ func (formPostCallbackState) Format(s fmt.State, _ rune) {
 // no-referrer or sandboxed page does, cannot complete form_post here: the
 // sender origin is required exactly.
 func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) {
-	if missing(c.Complete) || !c.Rate.Configured() || c.Now == nil || c.Audience == "" || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
+	if missing(c.Complete) && missing(c.Link) || !c.Rate.Configured() || c.Now == nil || c.Audience == "" || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second {
 		return nil, identityhttp.ErrInvalidInput
 	}
 	c.Provider.Scopes, c.Provider.Algorithms = slices.Clone(c.Provider.Scopes), slices.Clone(c.Provider.Algorithms)
@@ -183,6 +194,9 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 				return s, err
 			}
 			s.request = oauth.FormPostCallbackRequest{Callback: callback, TenantID: s.facts.TenantID(), Correlation: correlation, Origin: string(c.Origin), Network: s.facts.ClientIP().String()}
+			if !missing(c.Link) {
+				s.raw = string(body)
+			}
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s formPostCallbackState) (formPostCallbackState, error) {
@@ -195,6 +209,22 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 			}
 			if !admission.Allowed {
 				return s, identityhttp.ErrRateUnavailable
+			}
+			// Dispatch follows the stored transaction the state names, never
+			// a request field: a link transaction is attributed by its own
+			// correlation, anything else by the signin owner.
+			if !missing(c.Link) {
+				s.link, err = c.Link.FormPostLinkTransaction(r.Context(), s.request)
+				if err != nil {
+					return s, err
+				}
+				if s.link {
+					s.source, err = c.Link.FormPostLinkCallbackRateSource(r.Context(), s.request)
+					return s, err
+				}
+			}
+			if missing(c.Complete) {
+				return s, identity.ForbiddenError{}
 			}
 			s.source, err = c.Complete.FormPostCallbackRateSource(r.Context(), s.request)
 			return s, err
@@ -215,6 +245,24 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 		Handle: func(w http.ResponseWriter, r *http.Request, s formPostCallbackState) {
 			owner := r.Context().Value(sharedCallbackKey{}).(*sharedCallbackDelivery)
 			if owner.responseCommitted {
+				return
+			}
+			if s.link {
+				result, err := c.Link.SealFormPostLinkResult(r.Context(), s.request, s.raw)
+				if err != nil {
+					formPostCallbackReject(w, r, err)
+					return
+				}
+				cookie, ok := formPostLinkResultSet(result)
+				if !ok || r.Context().Err() != nil {
+					formPostCallbackReject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				// The frontchannel correlation cookie is spent; the sealed
+				// result is usable only with the session at the callback.
+				target := string(c.Origin) + formPostLinkResultPath
+				owner.cookies, owner.redirect, owner.ctx = []string{cookie, flow.String()}, target, r.Context()
+				http.Redirect(w, r, target, http.StatusSeeOther)
 				return
 			}
 			out, err := c.Complete.FormPostCallback(r.Context(), s.request)
