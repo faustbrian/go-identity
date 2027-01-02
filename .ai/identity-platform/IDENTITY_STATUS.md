@@ -6,6 +6,8 @@ Rulings (standing): a kernel readiness tightening that Reference consumes lands 
 
 Decisions 2027-01-02: DEVELOP-9415 uses option A, where form_post link-start seals session ID/version/user, purpose=link, provider and tenant into state. The v1 __Secure-identity_frontchannel correlation cookie is one-use and state-bound. The bound session is DB-fenced at callback and commit, fail-closed; a forward migration widens the transactions CHECK. Device grant B3 removing the Reference MFA-profile refusal must prove partial-MFA refusal, completed-MFA approval and no single-factor fallback. Security-key privacy export: per-method Reference journeys plus one single-account union row in mfa/postgres.
 
+Landed 2027-01-02 later: 15-commit http/otp mutation stack 7185b0814..2c735a155; Required* sweep f20ace591 and session.ParseCredential 97aec212f; device grant B3 456cb2622 (:904 exchange + device complete); DEVELOP-9363 S20 rows f9addd715, 178e0952e; DEVELOP-9415 migrations 52ab27654..95a5516a0, 08abf8e22, dcdfe76d1 and oauth API 7a029b530/3d9ac042c; MFA factors privacy export 91f44b39d, 7b4db93b0, c062319c2, fdfb0a629; risk/postgres recovery family abafb1a68..8a12de641; session/postgres batches 66cf4976f, e07edcba3; trigger guarded-by a8f442e76; migration-config trio 9f22241f1; L100 half A 467050b28; go-sso saml batch 4 0048640. Red mains fixed forward: redactguard 537aa6492, 616418d2a, af7a1339a (brief now requires full-workspace redactguard before any push adding a struct). Hosted CI queue saturated for hours; newest main runs queued. New: identity/risk mutation baseline 535/3,554 LIVED (batches under way); DEVELOP-9419 UTC enrollment defects; DEVELOP-9418 anonymous CallbackURL.
+
 Landed 2027-01-02 (go-identity unless noted): http helpers RequiredCookieBearer 853c392b5 and RequiredIdempotencyKey b8e24bac9; http/otp mutation batch C 7c36cdc90 and stack 7185b0814..2c735a155; scan2 follow-up 8751f66ff; identity/risk coverage feb0be58d..cf5f7bd9e, 0ca0d7c7c; DEVELOP-9363 step 3 Reference bddf1a760 + 3ab7997af; session/postgres batch 3 rework 21ede3ebf; risk/postgres W3 batch 1 e3869b112; redactguard red-main fix 537aa6492 (post-push approved); go-oauth-server device B2 d49570b.
 
 Landed 2026-12-30/31: UTC-year fixes DEVELOP-9387..9391, 9417; DEVELOP-9363 popup and steps 1-2; DEVELOP-9370, 9379, 9383, 9384, 9385 closed; MFA-login OTP export series; OTP-disable Reference; device B0/B1/A2; go-oauth-server A1/S2/AMR; cursor and CI fuzz; go-sso saml batches 2-3; DEVELOP-9376 closed as not reproducible.
@@ -91,15 +93,15 @@ Workers follow ~/.cache/golib-identity-claude/WORKER_BRIEF.md. Decisions in deci
 - onetap_retirement → DEVELOP-9415 (migration row queued, then link-start/callback, http/oauth dispatch, Reference, E2E), S20 stolen-handoff row
 - mfa_security_key → security-key slice 3 f9dc64f3a PG run, per-method Reference export journeys, slice 4
 - session_valkey_family → risk/postgres smaller NOT COVERED groups, then LIVED; session/postgres files; CI plan 3e53960e7 held
-- passkey_rs256 → risk/postgres RecoverParticipant family (commit-ack fault fixture, one row per authority)
+- passkey_rs256 → go-passkey W3 (PR delivery)
 - journey_b → session/postgres active_totp_primary integration batch, mfa_recovery_regeneration_effect batch
 - sso_registry → go-sso saml batch 4 deterministic 8192 test, re-review; batch 5
-- email_current_address → graph-proof half A (reorder plus TOTP refusal step), half B
+- email_current_address → email and http/email W3 (batches 1-2 fixes, email/postgres seeded PG rows, CI matrix)
 - password_change → password/postgres mutation baseline after phone lease timing diagnosis
 - impersonation_status → identity/risk mutation baseline, CI shard, docs/CHANGELOG
-- linear_deferrals → device B3 on real pins with partial/complete MFA rows, review
+- linear_deferrals → go-oauth-server postgres integration fixture (Reference pin), then go-oauth-server W3
 - phone_signin_ref → http/anonymous Required* sweep 5b826addc (approved) and mutation W3
-- onetap_link_c → guarded-by trigger exemption with in-assertion history check, 28 journeys, review
+- onetap_link_c → trigger-guard tool W3 coverage
 - ci_lint_sweep → 8760 UTC normalisation and source-scan guard, then http/session coverage
 
 ## Ready
