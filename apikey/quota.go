@@ -33,7 +33,7 @@ type QuotaMetadata struct {
 
 // Validate checks safe metadata shape only, never current allowance or authority.
 func (m QuotaMetadata) Validate() error {
-	if m.TokenBucketPolicy.Validate() != nil || m.Remaining > m.Capacity || m.ObservedAt.IsZero() || m.ObservedAt.Year() < 1 || m.ObservedAt.Year() > 9999 || m.ObservedAt != m.ObservedAt.UTC().Truncate(time.Microsecond) {
+	if m.TokenBucketPolicy.Validate() != nil || m.Remaining > m.Capacity || m.ObservedAt.IsZero() || m.ObservedAt.UTC().Year() < 1 || m.ObservedAt.UTC().Year() > 9999 || m.ObservedAt != m.ObservedAt.UTC().Truncate(time.Microsecond) {
 		return ErrInvalid
 	}
 	return nil

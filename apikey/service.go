@@ -61,7 +61,7 @@ func (r CreateRequest) Validate() error {
 	if r.Metadata != nil && r.Metadata.Validate() != nil {
 		return ErrInvalid
 	}
-	if r.Authentication.Validate() != nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || len(r.Name) == 0 || len(r.Name) > 128 || !utf8.ValidString(r.Name) || !validPermissions(r.Permissions) || r.ExpiresAt.IsZero() || r.ExpiresAt.Year() < 1 || r.ExpiresAt.Year() > 9999 || r.ExpiresAt.Nanosecond()%1000 != 0 || len(r.CorrelationID) > 128 || !canonicalNetwork(r.Network) {
+	if r.Authentication.Validate() != nil || r.IdempotencyKey == (identity.IdempotencyKey{}) || len(r.Name) == 0 || len(r.Name) > 128 || !utf8.ValidString(r.Name) || !validPermissions(r.Permissions) || r.ExpiresAt.IsZero() || r.ExpiresAt.UTC().Year() < 1 || r.ExpiresAt.UTC().Year() > 9999 || r.ExpiresAt.Nanosecond()%1000 != 0 || len(r.CorrelationID) > 128 || !canonicalNetwork(r.Network) {
 		return ErrInvalid
 	}
 	return nil

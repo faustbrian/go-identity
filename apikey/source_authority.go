@@ -89,7 +89,7 @@ func (b SourceAuthorityBinding) validate(c Configuration, kind OwnerKind) error 
 	if !profileMatches || !validPermissions(b.Grant) {
 		return ErrInvalid
 	}
-	expiryRepresentable := !b.ExpiresAt.IsZero() && b.ExpiresAt.Year() >= 1 && b.ExpiresAt.Year() <= 9999 && b.ExpiresAt.Nanosecond()%1000 == 0
+	expiryRepresentable := !b.ExpiresAt.IsZero() && b.ExpiresAt.UTC().Year() >= 1 && b.ExpiresAt.UTC().Year() <= 9999 && b.ExpiresAt.Nanosecond()%1000 == 0
 	if legacy && profile.AllowLegacyNoExpiry && b.ExpiresAt.IsZero() {
 		expiryRepresentable = true
 	}
