@@ -12,19 +12,22 @@ import (
 )
 
 // flushErrorHookAllowlist names, as "path:function", reviewed httpsnoop
-// hook sets that hook Flush or WriteHeader without FlushError.
+// hook sets that hook WriteHeader, Flush or FlushError without both Flush
+// and FlushError.
 var flushErrorHookAllowlist = map[string]string{
 	"http/email/address_delivery.go:addressPipeline.ServeHTTP": "DEVELOP-9453 reworks this guard's commit decision and adds its FlushError hook",
 }
 
 // TestHTTPSnoopGuardsHookFlushError fails on any httpsnoop.Hooks literal in
-// a non-test Go file of this repository that hooks Flush or WriteHeader but
-// not FlushError. Behind a writer with FlushError and no http.Flusher,
+// a non-test Go file of this repository that hooks WriteHeader, Flush or
+// FlushError without hooking both Flush and FlushError, and on any allowlist
+// entry that no longer names such a literal. Behind a writer with FlushError and no http.Flusher,
 // httpsnoop installs no Flush hook and passes FlushError straight through,
 // so http.ResponseController.Flush would commit past any guard that does
 // not hook FlushError itself.
 func TestHTTPSnoopGuardsHookFlushError(t *testing.T) {
 	var found []string
+	flagged := map[string]bool{}
 	fset := token.NewFileSet()
 	err := filepath.WalkDir(".", func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -54,6 +57,7 @@ func TestHTTPSnoopGuardsHookFlushError(t *testing.T) {
 			}
 			for _, pos := range unguardedFlushErrorHooks(fn.Body) {
 				site := filepath.ToSlash(path) + ":" + name
+				flagged[site] = true
 				if _, ok := flushErrorHookAllowlist[site]; !ok {
 					found = append(found, fset.Position(pos).String()+" ("+site+")")
 				}
@@ -64,9 +68,14 @@ func TestHTTPSnoopGuardsHookFlushError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	for site := range flushErrorHookAllowlist {
+		if !flagged[site] {
+			found = append(found, "stale allowlist entry, the site no longer exists or now hooks both: "+site)
+		}
+	}
 	slices.Sort(found)
 	for _, f := range found {
-		t.Errorf("httpsnoop hooks without FlushError: %s", f)
+		t.Errorf("httpsnoop hooks without Flush and FlushError: %s", f)
 	}
 }
 
@@ -74,12 +83,14 @@ func TestHTTPSnoopGuardsHookFlushError(t *testing.T) {
 // sources, so a scan that matches nothing cannot pass silently.
 func TestFlushErrorHookScanFindsUnguardedHooks(t *testing.T) {
 	for src, want := range map[string]int{
-		`httpsnoop.Hooks{Flush: f}`:                      1,
-		`httpsnoop.Hooks{WriteHeader: f}`:                1,
-		`httpsnoop.Hooks{Flush: f, FlushError: g}`:       0,
-		`httpsnoop.Hooks{WriteHeader: f, FlushError: g}`: 0,
-		`httpsnoop.Hooks{Write: f}`:                      0,
-		`other.Hooks{Flush: f}`:                          0,
+		`httpsnoop.Hooks{Flush: f}`:                                1,
+		`httpsnoop.Hooks{WriteHeader: f}`:                          1,
+		`httpsnoop.Hooks{Flush: f, FlushError: g}`:                 0,
+		`httpsnoop.Hooks{WriteHeader: f, FlushError: g}`:           1,
+		`httpsnoop.Hooks{FlushError: g}`:                           1,
+		`httpsnoop.Hooks{WriteHeader: f, Flush: g, FlushError: h}`: 0,
+		`httpsnoop.Hooks{Write: f}`:                                0,
+		`other.Hooks{Flush: f}`:                                    0,
 	} {
 		body, err := parser.ParseExpr(src)
 		if err != nil {
@@ -93,7 +104,9 @@ func TestFlushErrorHookScanFindsUnguardedHooks(t *testing.T) {
 }
 
 // unguardedFlushErrorHooks returns the positions of httpsnoop.Hooks literals
-// in body that hook Flush or WriteHeader without FlushError.
+// in body that hook WriteHeader, Flush or FlushError without both Flush and
+// FlushError. A guard that holds or rewrites the status must see every flush
+// path: http.Flusher.Flush and http.ResponseController's FlushError.
 func unguardedFlushErrorHooks(body *ast.BlockStmt) []token.Pos {
 	var out []token.Pos
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -116,7 +129,7 @@ func unguardedFlushErrorHooks(body *ast.BlockStmt) []token.Pos {
 				}
 			}
 		}
-		if (keys["Flush"] || keys["WriteHeader"]) && !keys["FlushError"] {
+		if (keys["WriteHeader"] || keys["Flush"] || keys["FlushError"]) && !(keys["Flush"] && keys["FlushError"]) {
 			out = append(out, lit.Pos())
 		}
 		return true
