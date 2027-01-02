@@ -643,7 +643,24 @@ func (s StoreSet) migrationCatalog(ctx context.Context) ([]migrationHistory, err
 	if err != nil {
 		return nil, err
 	}
+	if err := requireUniqueMigrationNamespaces(catalog); err != nil {
+		return nil, err
+	}
 	return withHistoryTriggerGuards(catalog), nil
+}
+
+// requireUniqueMigrationNamespaces refuses a catalog that selects one native
+// ledger namespace twice. That is a composition defect, not an outage: the
+// native runner would refuse the command with ErrInvalidConfig on every retry.
+func requireUniqueMigrationNamespaces(catalog []migrationHistory) error {
+	seen := make(map[string]struct{}, len(catalog))
+	for _, h := range catalog {
+		if _, duplicate := seen[h.namespace]; duplicate {
+			return identity.InvalidInputError{Field: "reference_migration_namespace"}
+		}
+		seen[h.namespace] = struct{}{}
+	}
+	return nil
 }
 
 func (s StoreSet) baseMigrationCatalog(ctx context.Context) ([]migrationHistory, error) {

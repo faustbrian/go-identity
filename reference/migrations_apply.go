@@ -198,6 +198,11 @@ func (s StoreSet) ReferenceMigrationApply(ctx context.Context, input ReferenceMi
 	}
 	idempotency, fingerprint := migrationApplyBindings(*policy, req.Plan.Digest, keyDigest)
 	catalog, err := s.migrationCatalog(bounded)
+	var invalid identity.InvalidInputError
+	if errors.As(err, &invalid) {
+		// A catalog composition defect never succeeds on retry.
+		return fail(MigrationApplyIncompatible, invalid)
+	}
 	if err != nil {
 		return fail(MigrationApplyPending, checkFailure(bounded, err))
 	}
@@ -528,6 +533,10 @@ func failMigrationNative(out ReferenceMigrationApplyResult, ctx context.Context,
 		errors.Is(err, migrations.ErrReorderedHistory), errors.Is(err, migrations.ErrHistoryLimit),
 		errors.Is(err, migrationdb.ErrResourceLimit):
 		state, cause = MigrationApplyIncompatible, identity.ConflictError{CommandID: id}
+	case errors.Is(err, migrationdb.ErrInvalidConfig):
+		// An invalid native command, such as a duplicated ledger namespace, is
+		// a configuration defect: it fails the same way on every retry.
+		state, cause = MigrationApplyIncompatible, identity.InvalidInputError{Field: "reference_migration_configuration"}
 	case ctx.Err() != nil:
 		cause = ctx.Err()
 	}

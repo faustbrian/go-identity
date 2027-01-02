@@ -143,4 +143,21 @@ func TestMigrationApplyProjectionAndUnknownClassification(t *testing.T) {
 			t.Fatal("unrecognized history not incompatible", native)
 		}
 	}
+	// An invalid native command, such as a duplicated ledger namespace, is a
+	// typed configuration failure, never a retryable pending outcome.
+	result, err := failMigrationNative(out, context.Background(), out.Result.command, fmt.Errorf("wrapped: %w", migrationdb.ErrInvalidConfig))
+	var invalid identity.InvalidInputError
+	if !errors.As(err, &invalid) || invalid.Field != "reference_migration_configuration" || result.Result.State() != MigrationApplyIncompatible || errors.As(err, new(identity.UnavailableError)) {
+		t.Fatal("invalid native configuration looked retryable", err, result.Result.State())
+	}
+}
+
+func TestMigrationCatalogRefusesDuplicateNamespaces(t *testing.T) {
+	if err := requireUniqueMigrationNamespaces([]migrationHistory{{namespace: ""}, {namespace: "identity_a"}, {namespace: "identity_b"}}); err != nil {
+		t.Fatal("distinct namespaces refused", err)
+	}
+	var invalid identity.InvalidInputError
+	if err := requireUniqueMigrationNamespaces([]migrationHistory{{namespace: "identity_a"}, {namespace: "identity_b"}, {namespace: "identity_a"}}); !errors.As(err, &invalid) || invalid.Field != "reference_migration_namespace" {
+		t.Fatal("a duplicated ledger namespace was composed", err)
+	}
 }

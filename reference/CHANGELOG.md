@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- A migration catalog that selects one ledger namespace twice is refused as
+  `InvalidInputError{Field: "reference_migration_namespace"}`, and the native
+  runner's `ErrInvalidConfig` maps to an incompatible apply with
+  `InvalidInputError{Field: "reference_migration_configuration"}`. Both used to
+  surface as a retryable pending or unavailable apply.
+
 - Composition refuses, with the new `CounterKeyMismatchError` naming both
   owners and the operation, a selection in which two owners charge the same
   counted MFA operation (`identity.mfa.enable`, `identity.mfa.otp-send`,
