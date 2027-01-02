@@ -11,11 +11,14 @@ import (
 type hintRecorder struct {
 	*httptest.ResponseRecorder
 	hints []int
+	// hinted holds the headers each informational response would carry.
+	hinted []http.Header
 }
 
 func (w *hintRecorder) WriteHeader(status int) {
 	if status < 200 {
 		w.hints = append(w.hints, status)
+		w.hinted = append(w.hinted, w.Header().Clone())
 		return
 	}
 	w.ResponseRecorder.WriteHeader(status)
@@ -44,6 +47,9 @@ func serveArmed(t *testing.T, statuses ...int) *hintRecorder {
 
 func TestBrowserCustodyTreatsContinueAsInformational(t *testing.T) {
 	w := serveArmed(t, http.StatusContinue, http.StatusOK)
+	if len(w.hinted) != 1 || w.hinted[0].Get("Set-Cookie") != "" || w.hinted[0].Get("X-CSRF-Token") != "" {
+		t.Fatal("a 100 Continue carried a credential", w.hinted)
+	}
 	if len(w.hints) != 1 || w.hints[0] != http.StatusContinue || w.Code != http.StatusOK || w.Header().Get("Set-Cookie") != "session=1" || w.Header().Get("X-CSRF-Token") != "synchronizer" {
 		t.Fatal("a 100 Continue withdrew or revealed the live result", w.hints, w.Code, w.Header())
 	}

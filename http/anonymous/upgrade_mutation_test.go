@@ -231,17 +231,14 @@ func TestUpgradeDeliversOnlyTheExactFreshSession(t *testing.T) {
 	if got := serveUpgrade(t, c, r); got.status != 200 || !got.out.Upgraded || got.out.CommitOutcome != "committed" {
 		t.Fatal("an exact fresh upgrade was not delivered", got.status, got.out)
 	}
-	// The session constructor ties user and tenant to the authentication
-	// proof, so each field is bent alone through the issued-session seam.
-	rows := map[string]func(*session.SessionSpec){
-		"other user":           func(s *session.SessionSpec) { s.UserID = "other-user" },
-		"other tenant":         func(s *session.SessionSpec) { s.TenantID = "tenant-b" },
-		"other audience":       func(s *session.SessionSpec) { s.Audience = "other-service" },
-		"other authentication": func(s *session.SessionSpec) { s.Authentication.CredentialVersion++ },
-		"same session":         func(s *session.SessionSpec) { s.SessionID = "target-session" },
-		"same family":          func(s *session.SessionSpec) { s.FamilyID = "target-family" },
-	}
-	for name, bend := range rows {
+	// The session constructor ties user, tenant and audience to the
+	// authentication proof, so only those are bent through the seam;
+	// the rest come from a genuinely different owner result.
+	for name, bend := range map[string]func(*session.SessionSpec){
+		"other user":     func(s *session.SessionSpec) { s.UserID = "other-user" },
+		"other tenant":   func(s *session.SessionSpec) { s.TenantID = "tenant-b" },
+		"other audience": func(s *session.SessionSpec) { s.Audience = "other-service" },
+	} {
 		c, owner, _, request := upgradeFixture(t)
 		r := request()
 		freshUpgrade(t, c, owner, r, nil)
@@ -251,6 +248,19 @@ func TestUpgradeDeliversOnlyTheExactFreshSession(t *testing.T) {
 			t.Fatal("a bent fresh upgrade was delivered", name, got.status, got.out)
 		}
 		anonymoushttp.OverrideIssuedSession(t, func(*session.SessionSpec) {})
+	}
+	for name, bend := range map[string]func(*session.SessionSpec){
+		"other authentication": func(s *session.SessionSpec) { s.Authentication.CredentialVersion++ },
+		"same session":         func(s *session.SessionSpec) { s.SessionID = "target-session" },
+		"same family":          func(s *session.SessionSpec) { s.FamilyID = "target-family" },
+	} {
+		c, owner, _, request := upgradeFixture(t)
+		r := request()
+		freshUpgrade(t, c, owner, r, bend)
+		got := serveUpgrade(t, c, r)
+		if got.status != 503 || got.out.Error != "unavailable" || got.out.CommitOutcome != "committed" || got.out.Upgraded || owner.calls != 1 {
+			t.Fatal("a differently issued fresh upgrade was delivered", name, got.status, got.out)
+		}
 	}
 	// The remember policy differs only in its choice.
 	c, owner, _, request = upgradeFixture(t)
