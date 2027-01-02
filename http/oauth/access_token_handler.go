@@ -231,13 +231,9 @@ func (c ProviderAccessTokenConfig) authenticateProviderAccessToken(r *http.Reque
 	if err != nil || !budget.Allowed {
 		return s, identityhttp.ErrRateUnavailable
 	}
-	token, err := session.ParseToken(s.input.Session.Token())
+	credential, err := cookieCredential(session.ParseToken(s.input.Session.Token()))
 	if err != nil {
-		return s, identity.ForbiddenError{}
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
-		return s, identity.ForbiddenError{}
+		return s, err
 	}
 	s.session, err = c.Sessions.Get(r.Context(), session.GetRequest{TenantID: s.input.TenantID, Credential: credential})
 	if err != nil {
@@ -247,17 +243,15 @@ func (c ProviderAccessTokenConfig) authenticateProviderAccessToken(r *http.Reque
 	if !providerAccessTokenSessionCurrent(s.session, now) {
 		return s, identity.ForbiddenError{}
 	}
-	bindings, err := s.session.Session.Bindings()
-	if err != nil || bindings.TenantID != s.input.TenantID || bindings.Authentication.Kind == session.AuthenticationAnonymous {
+	spec, err := s.session.Session.Bindings()
+	bindings, ok := sessionUserIn(spec, err, s.input.TenantID)
+	if !ok {
 		return s, identity.ForbiddenError{}
 	}
 	s.user = bindings.UserID
-	s.input.Caller = authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{
-		Tenant: authorization.TenantID(bindings.TenantID), Subject: authorization.Subject{Kind: authorization.SubjectUser, ID: authorization.SubjectID(bindings.UserID)},
-		Action: providerAccessTokenOperation, Resource: authorization.Resource{Type: "identity.account", ID: authorization.ResourceID(s.input.Access.Account)}, Environment: authorization.Environment{Time: now.UTC()},
-	}}
-	if s.input.Caller.Validate() != nil {
-		return s, identityhttp.ErrUnavailable
+	s.input.Caller, err = userCaller(c.PolicyRevision, bindings.TenantID, bindings.UserID, providerAccessTokenOperation, authorization.Resource{Type: "identity.account", ID: authorization.ResourceID(s.input.Access.Account)}, now)
+	if err != nil {
+		return s, err
 	}
 	return s, nil
 }

@@ -187,15 +187,9 @@ func NewPopupCompleteHandler(c PopupCompleteConfig) (http.Handler, error) {
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s popupCompleteState) (popupCompleteState, error) {
-			admission, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, popupCompleteOperation, c.Provider.ID)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return s, providerRateFailure{retry: admission.RetryAfter}
-			}
+			err := providerRateRefusal(c.Rate.AdmitProviderIP(r.Context(), s.facts, popupCompleteOperation, c.Provider.ID))
 			if err != nil {
 				return s, err
-			}
-			if !admission.Allowed {
-				return s, identityhttp.ErrRateUnavailable
 			}
 			return s, nil
 		},

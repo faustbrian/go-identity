@@ -206,15 +206,9 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 			return s, err
 		},
 		Authenticate: func(r *http.Request, s sharedCallbackState) (sharedCallbackState, error) {
-			admission, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.callback", c.Provider.ID)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return s, providerRateFailure{retry: admission.RetryAfter}
-			}
+			err := providerRateRefusal(c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.callback", c.Provider.ID))
 			if err != nil {
 				return s, err
-			}
-			if !admission.Allowed {
-				return s, identityhttp.ErrRateUnavailable
 			}
 			s.operation, err = selected.Operations.CallbackOperation(r.Context(), s.facts.TenantID(), s.parsed)
 			if err != nil {
@@ -254,8 +248,8 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 				if err != nil {
 					return s, identity.ForbiddenError{}
 				}
-				s.signin = oauth.SigninCallbackRequest{Callback: s.parsed, TenantID: s.facts.TenantID(), FlowCookie: bearer, Origin: string(c.Origin), Network: s.facts.ClientIP().String(), Device: s.device.DeviceID()}
-				if err := s.signin.Validate(); err != nil {
+				s.signin, err = signinCallbackRequest(s.parsed, s.facts.TenantID(), bearer, string(c.Origin), s.facts.ClientIP().String(), s.device.DeviceID())
+				if err != nil {
 					return s, err
 				}
 				s.source, err = selected.Source.SigninCallbackRateSource(r.Context(), s.signin)
@@ -271,14 +265,7 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 			if s.source.ProviderID != c.Provider.ID {
 				return identity.ForbiddenError{}
 			}
-			admission, err := c.Rate.AdmitProviderTransaction(r.Context(), s.facts, "identity.oauth.callback", s.source.ProviderID, s.source.TransactionID, s.source.Lifetime)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return providerRateFailure{retry: admission.RetryAfter}
-			}
-			if err == nil && !admission.Allowed {
-				return identityhttp.ErrRateUnavailable
-			}
-			return err
+			return providerRateRefusal(c.Rate.AdmitProviderTransaction(r.Context(), s.facts, "identity.oauth.callback", s.source.ProviderID, s.source.TransactionID, s.source.Lifetime))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s sharedCallbackState) {
 			// A middleware response has already ended transport admission. Do not
@@ -383,26 +370,17 @@ func signinCallbackDelivery(c Config, selected SigninCallbackConfig, tenant iden
 	}
 	now := c.Now()
 	expires := spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())
-	// #nosec G124 -- session.CookiePolicy cookies are Secure and HttpOnly with the configured SameSite.
-	authentication, err := c.Cookie.Attributes(spec.Remember, now, expires)
+	authentication, csrf, err := deliveryCookieAttributes(c.Cookie, selected.CSRFCookie, spec.Remember, now, expires)
 	issued := out.Session.Cookie
 	if err != nil || issued.Value != "" || issued.Name != authentication.Name || issued.Path != authentication.Path || issued.Domain != "" || !issued.Secure || !issued.HttpOnly || issued.SameSite != authentication.SameSite || issued.Partitioned || issued.Quoted || issued.RawExpires != "" || (authentication.MaxAge == 0 && (issued.MaxAge != 0 || !issued.Expires.IsZero())) || (authentication.MaxAge > 0 && (issued.MaxAge <= 0 || issued.Expires.IsZero() || issued.Expires.After(expires))) {
-		return deny()
-	}
-	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design so same-origin code can copy the session-bound synchronizer token into X-CSRF-Token.
-	csrf, err := selected.CSRFCookie.Attributes(spec.Remember, now, expires)
-	if err != nil {
 		return deny()
 	}
 	csrf.Value, err = out.CSRFToken.Reveal()
 	if err != nil {
 		return deny()
 	}
-	authentication.Value, err = out.Session.Token.Reveal()
+	authentication.Value, err = revealedSessionToken(out.Session.Token.Reveal())
 	if err != nil {
-		return deny()
-	}
-	if _, err := session.ParseToken(authentication.Value); err != nil {
 		return deny()
 	}
 	return []string{authentication.String(), csrf.String()}, current, nil

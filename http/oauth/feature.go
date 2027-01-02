@@ -440,22 +440,15 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 			return s, nil
 		},
 		Authenticate: func(r *http.Request, s requestState) (requestState, error) {
-			out, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, action, c.Provider.ID)
-			if err != nil || !out.Allowed {
-				if err == nil {
-					err = identityhttp.ErrRateUnavailable
-				}
+			err := providerRateAdmission(c.Rate.AdmitProviderIP(r.Context(), s.facts, action, c.Provider.ID))
+			if err != nil {
 				return s, err
 			}
 			if callback {
 				s.source, err = c.Callback.CallbackRateSource(r.Context(), s.callback)
 				return s, err
 			}
-			token, err := session.ParseToken(s.start.Session.Token())
-			if err != nil {
-				return s, err
-			}
-			credential, err := session.NewCredential(session.CredentialCookie, token)
+			credential, err := cookieCredential(session.ParseToken(s.start.Session.Token()))
 			if err != nil {
 				return s, err
 			}
@@ -480,11 +473,7 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 			if s.source.ProviderID != c.Provider.ID {
 				return identity.ForbiddenError{}
 			}
-			out, err := c.Rate.AdmitProviderTransaction(r.Context(), s.facts, action, s.source.ProviderID, s.source.TransactionID, s.source.Lifetime)
-			if err == nil && !out.Allowed {
-				return identityhttp.ErrRateUnavailable
-			}
-			return err
+			return providerRateAdmission(c.Rate.AdmitProviderTransaction(r.Context(), s.facts, action, s.source.ProviderID, s.source.TransactionID, s.source.Lifetime))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s requestState) {
 			w.Header().Set("Cache-Control", "no-store")

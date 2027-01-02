@@ -213,13 +213,9 @@ func validUnlinkProofID(id string) bool {
 }
 
 func (c AccountUnlinkConfig) authenticateAccountUnlink(r *http.Request, s accountUnlinkState) (accountUnlinkState, error) {
-	token, err := session.ParseToken(s.request.Session.Token())
+	credential, err := cookieCredential(session.ParseToken(s.request.Session.Token()))
 	if err != nil {
-		return s, identity.ForbiddenError{}
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
-		return s, identity.ForbiddenError{}
+		return s, err
 	}
 	s.session, err = c.Sessions.Get(r.Context(), session.GetRequest{TenantID: s.request.TenantID, Credential: credential})
 	if err != nil {
@@ -230,8 +226,9 @@ func (c AccountUnlinkConfig) authenticateAccountUnlink(r *http.Request, s accoun
 		return s, identity.ForbiddenError{}
 	}
 	original := s.session.Session
-	b, err := original.Bindings()
-	if err != nil || b.TenantID != s.request.TenantID || b.Authentication.Kind == session.AuthenticationAnonymous || !c.checkUnlinkCSRF(original, b, s.request.CSRF) {
+	spec, err := original.Bindings()
+	b, ok := sessionUserIn(spec, err, s.request.TenantID)
+	if !ok || !c.checkUnlinkCSRF(original, b, s.request.CSRF) {
 		return s, identity.ForbiddenError{}
 	}
 	s.request.UserID = b.UserID

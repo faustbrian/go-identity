@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/netip"
@@ -191,14 +190,7 @@ func NewOneTapRedirectCallbackHandler(c OneTapRedirectCallbackConfig) (http.Hand
 			return s, nil
 		},
 		Admit: func(r *http.Request, s oneTapRedirectCallbackState) error {
-			admitted, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.onetap-callback", c.Provider.ID)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return providerRateFailure{retry: admitted.RetryAfter}
-			}
-			if err == nil && !admitted.Allowed {
-				return identityhttp.ErrRateUnavailable
-			}
-			return err
+			return providerRateRefusal(c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.onetap-callback", c.Provider.ID))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s oneTapRedirectCallbackState) {
 			delivery := r.Context().Value(oneTapCallbackKey{}).(*oneTapCallbackDelivery)

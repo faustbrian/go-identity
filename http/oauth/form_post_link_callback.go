@@ -2,7 +2,6 @@ package oauthhttp
 
 import (
 	"encoding/base64"
-	"errors"
 	"net/http"
 	"slices"
 	"time"
@@ -130,15 +129,9 @@ func newFormPostLinkCallbackHandler(c Config) (http.Handler, error) {
 			return s, s.complete.Validate()
 		},
 		Authenticate: func(r *http.Request, s formPostLinkCallbackState) (formPostLinkCallbackState, error) {
-			admission, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.callback", c.Provider.ID)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return s, providerRateFailure{retry: admission.RetryAfter}
-			}
+			err := providerRateRefusal(c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.callback", c.Provider.ID))
 			if err != nil {
 				return s, err
-			}
-			if !admission.Allowed {
-				return s, identityhttp.ErrRateUnavailable
 			}
 			return s, nil
 		},

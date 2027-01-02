@@ -621,10 +621,8 @@ func (h *oneTapStartHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 					if actual.MaxAge < 1 {
 						refused = true
 					} else {
-						value, err := delivery.token.Reveal()
+						value, err := revealedSessionToken(delivery.token.Reveal())
 						if err != nil || delivery.ctx.Err() != nil {
-							refused = true
-						} else if _, err = session.ParseToken(value); err != nil {
 							refused = true
 						} else {
 							actual.Value = value

@@ -146,15 +146,9 @@ func NewLinkTokenHandler(c LinkTokenConfig) (http.Handler, error) {
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s linkTokenState) (linkTokenState, error) {
-			admission, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, linkTokenOperation, c.Provider.ID)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return s, providerRateFailure{retry: admission.RetryAfter}
-			}
+			err := providerRateRefusal(c.Rate.AdmitProviderIP(r.Context(), s.facts, linkTokenOperation, c.Provider.ID))
 			if err != nil {
 				return s, err
-			}
-			if !admission.Allowed {
-				return s, identityhttp.ErrRateUnavailable
 			}
 			callback, err := oauth.NewTokenCallback(c.Provider, s.request.State)
 			if err != nil {
@@ -168,14 +162,7 @@ func NewLinkTokenHandler(c LinkTokenConfig) (http.Handler, error) {
 			if s.source.ProviderID != c.Provider.ID {
 				return identity.ForbiddenError{}
 			}
-			admission, err := c.Rate.AdmitProviderTransaction(r.Context(), s.facts, linkTokenOperation, s.source.ProviderID, s.source.TransactionID, s.source.Lifetime)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return providerRateFailure{retry: admission.RetryAfter}
-			}
-			if err == nil && !admission.Allowed {
-				return identityhttp.ErrRateUnavailable
-			}
-			return err
+			return providerRateRefusal(c.Rate.AdmitProviderTransaction(r.Context(), s.facts, linkTokenOperation, s.source.ProviderID, s.source.TransactionID, s.source.Lifetime))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s linkTokenState) {
 			defer clear(s.request.Credential.IDToken)

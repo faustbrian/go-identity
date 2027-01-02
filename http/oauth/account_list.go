@@ -157,8 +157,9 @@ func (c AccountListConfig) authenticateAccountList(r *http.Request, input accoun
 	if original.ValidateAt(c.Now()) != nil {
 		return input, identity.ForbiddenError{}
 	}
-	bindings, err := original.Session.Bindings()
-	if err != nil || bindings.TenantID != input.facts.TenantID() || bindings.Authentication.Kind == session.AuthenticationAnonymous {
+	spec, err := original.Session.Bindings()
+	bindings, ok := sessionUserIn(spec, err, input.facts.TenantID())
+	if !ok {
 		return input, identity.ForbiddenError{}
 	}
 	input.original, input.user = original, bindings.UserID

@@ -257,14 +257,7 @@ func newOneTapCallbackHandler(c OneTapCallbackConfig, complete func(context.Cont
 		},
 		Authenticate: func(_ *http.Request, s oneTapCallbackState) (oneTapCallbackState, error) { return s, nil },
 		Admit: func(r *http.Request, s oneTapCallbackState) error {
-			admitted, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.onetap-callback", c.Provider.ID)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return providerRateFailure{retry: admitted.RetryAfter}
-			}
-			if err == nil && !admitted.Allowed {
-				return identityhttp.ErrRateUnavailable
-			}
-			return err
+			return providerRateRefusal(c.Rate.AdmitProviderIP(r.Context(), s.facts, "identity.oauth.onetap-callback", c.Provider.ID))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s oneTapCallbackState) {
 			delivery := r.Context().Value(oneTapCallbackKey{}).(*oneTapCallbackDelivery)
@@ -462,29 +455,17 @@ func oneTapCallbackCookies(c OneTapCallbackConfig, out OneTapCallbackHTTPResult)
 		return deny()
 	}
 	expires := spec.IssuedAt.Add(spec.Remember.AbsoluteTTL())
-	// #nosec G124 -- session.CookiePolicy cookies are Secure and HttpOnly with the configured SameSite.
-	authentication, err := c.Cookie.Attributes(spec.Remember, now, expires)
+	authentication, csrf, err := deliveryCookieAttributes(c.Cookie, c.CSRFCookie, spec.Remember, now, expires)
 	stored := issued.Cookie
 	if err != nil || stored.Name != authentication.Name || stored.Path != authentication.Path || stored.Value != "" || stored.Domain != "" || !stored.Secure || !stored.HttpOnly || stored.SameSite != authentication.SameSite || stored.Partitioned || stored.Quoted || stored.RawExpires != "" || (authentication.MaxAge == 0 && (stored.MaxAge != 0 || !stored.Expires.IsZero())) || (authentication.MaxAge > 0 && (stored.MaxAge <= 0 || stored.Expires.IsZero() || stored.Expires.After(expires))) {
 		return deny()
 	}
-	// #nosec G124 -- the CSRF cookie is Secure with the configured SameSite and readable by design so same-origin code can copy the session-bound synchronizer token into X-CSRF-Token.
-	csrf, err := c.CSRFCookie.Attributes(spec.Remember, now, expires)
+	authentication.Value, err = revealedSessionToken(issued.Token.Reveal())
 	if err != nil {
 		return deny()
 	}
-	authentication.Value, err = issued.Token.Reveal()
+	csrf.Value, err = revealedCSRFToken(out.CSRF.Reveal())
 	if err != nil {
-		return deny()
-	}
-	if _, err := session.ParseToken(authentication.Value); err != nil {
-		return deny()
-	}
-	csrf.Value, err = out.CSRF.Reveal()
-	if err != nil {
-		return deny()
-	}
-	if _, err := session.ParseCSRFToken(csrf.Value); err != nil {
 		return deny()
 	}
 	return []string{authentication.String(), csrf.String()}, nil

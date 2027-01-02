@@ -197,13 +197,9 @@ func (c ProviderRefreshConfig) authenticateRefresh(r *http.Request, s providerRe
 	if err != nil || !budget.Allowed {
 		return s, identityhttp.ErrRateUnavailable
 	}
-	token, err := session.ParseToken(s.request.Session.Token())
+	credential, err := cookieCredential(session.ParseToken(s.request.Session.Token()))
 	if err != nil {
-		return s, identity.ForbiddenError{}
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
-		return s, identity.ForbiddenError{}
+		return s, err
 	}
 	s.session, err = c.Sessions.Get(r.Context(), session.GetRequest{TenantID: s.request.TenantID, Credential: credential})
 	if err != nil {
@@ -213,8 +209,9 @@ func (c ProviderRefreshConfig) authenticateRefresh(r *http.Request, s providerRe
 	if s.session.ValidateAt(now) != nil {
 		return s, identity.ForbiddenError{}
 	}
-	bindings, err := s.session.Session.Bindings()
-	if err != nil || bindings.TenantID != s.request.TenantID || bindings.Authentication.Kind == session.AuthenticationAnonymous {
+	spec, err := s.session.Session.Bindings()
+	bindings, ok := sessionUserIn(spec, err, s.request.TenantID)
+	if !ok {
 		return s, identity.ForbiddenError{}
 	}
 	s.request.Caller = authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{

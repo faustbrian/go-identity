@@ -2,7 +2,6 @@ package oauthhttp
 
 import (
 	"context"
-	"net/http"
 	"strings"
 	"time"
 
@@ -76,15 +75,11 @@ func callbackMFAHandoff(ctx context.Context, now func() time.Time, challenge oau
 	}); err != nil {
 		return deny()
 	}
-	maxAge := int(challenge.ExpiresAt.Sub(at) / time.Second)
-	if maxAge < 1 {
+	cookie, err := mfaHandoffCookie(token, int(challenge.ExpiresAt.Sub(at)/time.Second))
+	if err != nil {
 		return deny()
 	}
-	cookie := http.Cookie{Name: MFAHandoffCookie, Value: token, Path: MFAHandoffPath, MaxAge: maxAge, Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}
-	if cookie.Valid() != nil {
-		return deny()
-	}
-	return []string{cookie.String()}, target.String(), current, nil
+	return []string{cookie}, target.String(), current, nil
 }
 
 func slicesContains(values []string, value string) bool {

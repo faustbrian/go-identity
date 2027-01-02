@@ -200,15 +200,9 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 			return s, s.request.Validate()
 		},
 		Authenticate: func(r *http.Request, s formPostCallbackState) (formPostCallbackState, error) {
-			admission, err := c.Rate.AdmitProviderIP(r.Context(), s.facts, formPostCallbackOperation, c.Provider.ID)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return s, providerRateFailure{retry: admission.RetryAfter}
-			}
+			err := providerRateRefusal(c.Rate.AdmitProviderIP(r.Context(), s.facts, formPostCallbackOperation, c.Provider.ID))
 			if err != nil {
 				return s, err
-			}
-			if !admission.Allowed {
-				return s, identityhttp.ErrRateUnavailable
 			}
 			// Dispatch follows the stored transaction the state names, never
 			// a request field: a link transaction is attributed by its own
@@ -233,14 +227,7 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 			if s.source.ProviderID != c.Provider.ID {
 				return identity.ForbiddenError{}
 			}
-			admission, err := c.Rate.AdmitProviderTransaction(r.Context(), s.facts, formPostCallbackOperation, s.source.ProviderID, s.source.TransactionID, s.source.Lifetime)
-			if errors.Is(err, identityhttp.ErrRateLimited) {
-				return providerRateFailure{retry: admission.RetryAfter}
-			}
-			if err == nil && !admission.Allowed {
-				return identityhttp.ErrRateUnavailable
-			}
-			return err
+			return providerRateRefusal(c.Rate.AdmitProviderTransaction(r.Context(), s.facts, formPostCallbackOperation, s.source.ProviderID, s.source.TransactionID, s.source.Lifetime))
 		},
 		Handle: func(w http.ResponseWriter, r *http.Request, s formPostCallbackState) {
 			owner := r.Context().Value(sharedCallbackKey{}).(*sharedCallbackDelivery)
