@@ -495,6 +495,6 @@ func proveFormPostMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	if !cleared {
 		t.Fatal("the sign-in did not clear the handoff cookie")
 	}
-	recovering, rq, _, _ := startFormPostMFAHandoff(t, base, endpoint, origin, callback, "reference-form-post-mfa-recovery", provider, sessions, before+1)
-	completeMFAHandoffWithRecoveryCode(t, recovering, origin, callback, rq, recoveryCode, sessions, before+1)
+	recovering, rq, recoveringHandoff, _ := startFormPostMFAHandoff(t, base, endpoint, origin, callback, "reference-form-post-mfa-recovery", provider, sessions, before+1)
+	completeMFAHandoffWithRecoveryCode(t, recovering, origin, callback, rq, recoveringHandoff, recoveryCode, sessions, before+1)
 }

@@ -572,8 +572,8 @@ func startRedirectMFAHandoff(t *testing.T, base *http.Client, endpoint, origin, 
 // continuation with a recovery code: recovery-use with X-MFA-Variant: oauth
 // and no body token, the bearer coming from the browser's handoff cookie.
 // It signs in once and clears the cookie; the spent continuation then issues
-// nothing.
-func completeMFAHandoffWithRecoveryCode(t *testing.T, b *referencePopupBrowser, origin, callback string, q url.Values, recoveryCode string, sessions func() int, before int) {
+// nothing: its replay is a definite 403 denied with commitOutcome none.
+func completeMFAHandoffWithRecoveryCode(t *testing.T, b *referencePopupBrowser, origin, callback string, q url.Values, handoff *http.Cookie, recoveryCode string, sessions func() int, before int) {
 	t.Helper()
 	recover := func(command string) (*http.Response, []byte) {
 		t.Helper()
@@ -597,8 +597,21 @@ func completeMFAHandoffWithRecoveryCode(t *testing.T, b *referencePopupBrowser, 
 	if !cleared {
 		t.Fatal("the recovery-code sign-in did not clear the handoff cookie")
 	}
-	if again, _ := recover("GBgYGBgYGBgYGBgYGBgYGA"); again.StatusCode == http.StatusOK || sessions() != before+1 {
-		t.Fatal("a spent recovery-code continuation signed in again", again.StatusCode)
+	// Replay protection: the same browser presents the spent bearer again in
+	// its handoff cookie with the same code.
+	mfaPath, err := url.Parse(b.endpoint + "/v1/mfa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.client.Jar.SetCookies(mfaPath, []*http.Cookie{{Name: handoff.Name, Value: handoff.Value, Path: "/v1/mfa", Secure: true, HttpOnly: true, SameSite: http.SameSiteLaxMode}})
+	again, againWire := recover("GBgYGBgYGBgYGBgYGBgYGA")
+	var replayed struct {
+		SignedIn      bool
+		CommitOutcome string
+		Error         string
+	}
+	if json.Unmarshal(againWire, &replayed) != nil || again.StatusCode != http.StatusForbidden || replayed.Error != "denied" || replayed.CommitOutcome != "none" || replayed.SignedIn || sessions() != before+1 {
+		t.Fatal("a spent recovery-code continuation was not the pinned replay refusal", again.StatusCode, string(againWire))
 	}
 }
 
@@ -674,8 +687,8 @@ func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, orig
 	}
 	// A second redirect signin completes with a recovery code from its
 	// handoff cookie.
-	recovering, rq, _, _ := startRedirectMFAHandoff(t, base, endpoint, origin, callback, "reference-redirect-mfa-recovery", sessions, before+1)
-	completeMFAHandoffWithRecoveryCode(t, recovering, origin, callback, rq, recoveryCode, sessions, before+1)
+	recovering, rq, recoveringHandoff, _ := startRedirectMFAHandoff(t, base, endpoint, origin, callback, "reference-redirect-mfa-recovery", sessions, before+1)
+	completeMFAHandoffWithRecoveryCode(t, recovering, origin, callback, rq, recoveringHandoff, recoveryCode, sessions, before+1)
 }
 
 // provePopupMFAHTTP signs the enrolled user in through popup complete: the
