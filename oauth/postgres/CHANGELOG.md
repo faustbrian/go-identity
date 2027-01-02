@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The RP logout row refuses an issue or expiry time whose UTC year falls
+  after 9999 as forbidden. Such a time, inside year 9999 only in its own
+  zone, passed the check and then failed to encode, answering unavailable.
+
 - Add `SigninMFAConfig.CallbackHandoff`. With it, the redirect and
   form-post callbacks also continue an enrolled user into the OAuth MFA
   challenge, for an HTTP owner that hands the bearer to the app; without it

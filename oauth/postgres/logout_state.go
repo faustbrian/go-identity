@@ -75,8 +75,10 @@ func providerScopeID(s string) bool {
 	return len(s) > 0 && len(s) <= 128
 }
 
+// logoutTime bounds the UTC year, because the row frame encodes its times
+// in UTC.
 func logoutTime(t time.Time) bool {
-	return t.Unix() > 0 && t.Year() <= 9999 && t.Nanosecond()%1000 == 0
+	return t.Unix() > 0 && t.UTC().Year() <= 9999 && t.Nanosecond()%1000 == 0
 }
 
 func (r logoutRow) aad() (envelope.Context, error) {
