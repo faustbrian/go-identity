@@ -240,7 +240,7 @@ func validQuorumResult(result impersonationpg.QuorumResult, grant impersonation.
 	}
 	for _, approval := range result.Approvals {
 		if !validQuorumUser(approval.ApproverID) || approval.DecidedAt.IsZero() ||
-			approval.DecidedAt.Year() < 1 || approval.DecidedAt.Year() > 9999 {
+			approval.DecidedAt.UTC().Year() < 1 || approval.DecidedAt.UTC().Year() > 9999 {
 			return false
 		}
 	}
@@ -269,7 +269,7 @@ func validConfigurableQuorumResult(result impersonationpg.QuorumResult, grant im
 	seen := make(map[identity.UserID]struct{}, count)
 	for _, approval := range result.Approvals {
 		if !validQuorumUser(approval.ApproverID) || approval.DecidedAt.IsZero() ||
-			approval.DecidedAt.Year() < 1 || approval.DecidedAt.Year() > 9999 {
+			approval.DecidedAt.UTC().Year() < 1 || approval.DecidedAt.UTC().Year() > 9999 {
 			return false
 		}
 		if _, duplicate := seen[approval.ApproverID]; duplicate {
