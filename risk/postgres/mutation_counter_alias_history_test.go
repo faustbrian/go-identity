@@ -10,6 +10,7 @@ import (
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
 	"github.com/faustbrian/go-identity/risk"
+	database "github.com/faustbrian/go-postgres"
 )
 
 // The original counter key readers refuse each invalid argument alone as an
@@ -70,6 +71,10 @@ func TestOriginalCounterKeysRefuseEachInvalidArgument(t *testing.T) {
 		"a missing repository":     func() error { return unlinkRead(context.Background(), nil, unlink, at, time.Second) },
 		"no retained key versions": func() error { return unlinkRead(context.Background(), plain, unlink, at, time.Second) },
 		"no counters":              func() error { return unlinkRead(context.Background(), &noCounters, unlink, at, time.Second) },
+		"a pool without a database": func() error {
+			_, _, err := repository.OriginalAccountUnlinkCounterKeys(context.Background(), &database.Pool{}, unlink, at, time.Second)
+			return err
+		},
 		"a missing pool": func() error {
 			_, _, err := repository.OriginalAccountUnlinkCounterKeys(context.Background(), nil, unlink, at, time.Second)
 			return err
