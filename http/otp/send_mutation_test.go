@@ -75,6 +75,9 @@ func TestSendRefusesEachTransportExtraAlone(t *testing.T) {
 			t.Fatal(err)
 		}
 		edit(r)
+		// The envelope refuses a RequestURI that disagrees with the URL, so
+		// keep them equal to reach the route's own check.
+		r.RequestURI = r.URL.RequestURI()
 		status, out, header := serveSend(t, h, r)
 		if status != http.StatusBadRequest || out.Error != "invalid_request" || out.CommitOutcome != "none" || header.Get("Allow") != "" || owner.calls != 0 {
 			t.Fatal("a transport extra was admitted", name, status, out)
