@@ -54,7 +54,7 @@ func TestPolicyAssessmentRefusesContextAndPositiveSignal(t *testing.T) {
 	}
 	c := testContext()
 	c.Tenant = ""
-	if _, err := p.Assess(context.Background(), c, nil); !errors.Is(err, ErrInvalidContext) {
+	if got, err := p.Assess(context.Background(), c, nil); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("a context without a tenant was assessed", err)
 	}
 	c = testContext()

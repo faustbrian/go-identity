@@ -99,7 +99,7 @@ func TestSignupCaptchaEvaluationRefusals(t *testing.T) {
 	}
 	request := EvaluateRequest{Context: testContext(), Phase: NonIssuing}
 	request.Context.Operation = passwordSignupCaptchaAction
-	if _, err := (Evaluator{}).EvaluateSignupWithCaptcha(context.Background(), request, read); !errors.Is(err, ErrInvalidPolicy) {
+	if got, err := (Evaluator{}).EvaluateSignupWithCaptcha(context.Background(), request, read); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidPolicy) {
 		t.Fatal("the zero evaluator evaluated", err)
 	}
 	e, err := NewEvaluator(evaluatorConfig(t))
@@ -107,12 +107,12 @@ func TestSignupCaptchaEvaluationRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	//glippy:ignore nil-context -- this test proves a nil context is rejected.
-	if _, err := e.EvaluateSignupWithCaptcha(nil, request, read); !errors.Is(err, ErrInvalidContext) {
+	if got, err := e.EvaluateSignupWithCaptcha(nil, request, read); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("nil context evaluated", err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := e.EvaluateSignupWithCaptcha(cancelled, request, read); !errors.Is(err, context.Canceled) {
+	if got, err := e.EvaluateSignupWithCaptcha(cancelled, request, read); got.Decision != (Decision{}) || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled context evaluated", err)
 	}
 }

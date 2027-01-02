@@ -48,11 +48,11 @@ func TestEvaluatorRefusesSubjectAndAttributionItCannotHonour(t *testing.T) {
 		t.Fatal(err)
 	}
 	counted := EvaluateRequest{Context: testContext(), Phase: NonIssuing, Subject: counterSubject()}
-	if _, err := e.Evaluate(context.Background(), counted); !errors.Is(err, ErrInvalidCounterCommand) {
+	if got, err := e.Evaluate(context.Background(), counted); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidCounterCommand) {
 		t.Fatal("a counted subject was evaluated without counters", err)
 	}
 	attributed := EvaluateRequest{Context: testContext(), Phase: NonIssuing, Attribution: &DecisionAttribution{}}
-	if _, err := e.Evaluate(context.Background(), attributed); !errors.Is(err, ErrInvalidContext) {
+	if got, err := e.Evaluate(context.Background(), attributed); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("attribution was evaluated without a decision audit", err)
 	}
 }
@@ -101,7 +101,7 @@ func TestEvaluatorRechecksTheDeadlineAfterEachStage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := e.Evaluate(context.Background(), request); !errors.Is(err, context.DeadlineExceeded) {
+			if got, err := e.Evaluate(context.Background(), request); got.Decision != (Decision{}) || !errors.Is(err, context.DeadlineExceeded) {
 				t.Fatal("the stage did not re-check the deadline", err)
 			}
 		})
@@ -169,7 +169,7 @@ func TestEvaluatorReturnsCancellationFromEachStage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := e.Evaluate(ctx, request); !errors.Is(err, context.Canceled) {
+			if got, err := e.Evaluate(ctx, request); got.Decision != (Decision{}) || !errors.Is(err, context.Canceled) {
 				t.Fatal("cancellation was not the returned cause", err)
 			}
 		})
@@ -197,7 +197,7 @@ func TestEvaluatorReturnsARefusedCounterMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := e.Evaluate(context.Background(), countedRequest(action)); !errors.Is(err, ErrInvalidCounterCommand) {
+			if got, err := e.Evaluate(context.Background(), countedRequest(action)); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidCounterCommand) {
 				t.Fatal("a mutation past the evidence lifetime was evaluated", err)
 			}
 		})
@@ -221,7 +221,7 @@ func TestEvaluatorPreflightReturnsCancellation(t *testing.T) {
 	}
 	c := testContext()
 	c.Operation = ssoDiscoveryAction
-	if _, err := e.Evaluate(ctx, EvaluateRequest{Context: c, Phase: NonIssuing}); !errors.Is(err, context.Canceled) {
+	if got, err := e.Evaluate(ctx, EvaluateRequest{Context: c, Phase: NonIssuing}); got.Decision != (Decision{}) || !errors.Is(err, context.Canceled) {
 		t.Fatal("a cancelled preflight assessment was decided", err)
 	}
 }

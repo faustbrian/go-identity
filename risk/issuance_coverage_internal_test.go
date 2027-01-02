@@ -116,22 +116,22 @@ func TestEvidenceRefusesAllZeroCommandID(t *testing.T) {
 	}
 	r := issuanceRequest()
 	r.CommandID = "AAAAAAAAAAAAAAAAAAAAAA"
-	if _, err := issuer.Evaluate(context.Background(), r); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := issuer.Evaluate(context.Background(), r); got != (PhoneEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Fatal("all-zero command accepted", err)
 	}
 	r = issuanceRequest()
 	r.CommandID = "!!!!!!!!!!!!!!!!!!!!!!"
-	if _, err := issuer.Evaluate(context.Background(), r); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := issuer.Evaluate(context.Background(), r); got != (PhoneEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Fatal("non-base64 command accepted", err)
 	}
 	r = issuanceRequest()
 	r.Recovery.Binding.Attempt = ""
-	if _, err := issuer.Evaluate(context.Background(), r); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := issuer.Evaluate(context.Background(), r); got != (PhoneEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Fatal("request outside the counter scope accepted", err)
 	}
 	r = issuanceRequest()
 	r.Recovery.Binding.PolicyVersion++
-	if _, err := issuer.Evaluate(context.Background(), r); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := issuer.Evaluate(context.Background(), r); got != (PhoneEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Fatal("foreign policy version accepted", err)
 	}
 }
@@ -153,13 +153,13 @@ func TestEvidenceEvaluateAndRecoverRefuseContextAndRequest(t *testing.T) {
 	bad.Actor = ""
 	for name, call := range map[string]func(context.Context, PhoneEvidenceRequest) (PhoneEvidenceResult, error){"evaluate": issuer.Evaluate, "recover": issuer.Recover} {
 		//glippy:ignore nil-context -- this test proves a nil context is rejected.
-		if _, err := call(nil, issuanceRequest()); !errors.Is(err, ErrInvalidEvidenceRequest) {
+		if got, err := call(nil, issuanceRequest()); got != (PhoneEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 			t.Fatal(name, "nil context accepted", err)
 		}
-		if _, err := call(cancelled, issuanceRequest()); !errors.Is(err, context.Canceled) {
+		if got, err := call(cancelled, issuanceRequest()); got != (PhoneEvidenceResult{}) || !errors.Is(err, context.Canceled) {
 			t.Fatal(name, "cancelled context accepted", err)
 		}
-		if _, err := call(context.Background(), bad); !errors.Is(err, ErrInvalidEvidenceRequest) {
+		if got, err := call(context.Background(), bad); got != (PhoneEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 			t.Fatal(name, "invalid request accepted", err)
 		}
 	}
@@ -243,6 +243,11 @@ func TestEvidenceEvaluateConservesEachLaterFailure(t *testing.T) {
 	cancelled := func(r PhoneEvidenceResult, err error) bool {
 		return r == (PhoneEvidenceResult{}) && errors.Is(err, context.Canceled)
 	}
+	// A deadline the issuer's own clock reaches before execution refuses with
+	// no outcome; only a deadline after Resolve or Execute answers unknown.
+	refusedAtDeadline := func(r PhoneEvidenceResult, err error) bool {
+		return r == (PhoneEvidenceResult{}) && errors.Is(err, context.DeadlineExceeded)
+	}
 	rows := []setup{
 		{"foreign resolution", func(c *PhoneEvidenceIssuerConfig, now *time.Time, _ context.CancelFunc) {
 			var issuer PhoneEvidenceIssuer
@@ -263,6 +268,8 @@ func TestEvidenceEvaluateConservesEachLaterFailure(t *testing.T) {
 		}},
 		{"deadline after resolution", func(c *PhoneEvidenceIssuerConfig, now *time.Time, _ context.CancelFunc) {
 			calls := 0
+			// Reads: 1 start, 2 the check after resolution, 3 before
+			// evaluation (issuance.go:574), which is the one that expires.
 			c.Clock = func() time.Time {
 				calls++
 				if calls > 2 {
@@ -270,7 +277,7 @@ func TestEvidenceEvaluateConservesEachLaterFailure(t *testing.T) {
 				}
 				return *now
 			}
-		}, func(_ PhoneEvidenceResult, err error) bool { return errors.Is(err, context.DeadlineExceeded) }},
+		}, refusedAtDeadline},
 		{"cancelled during evaluation", func(c *PhoneEvidenceIssuerConfig, now *time.Time, cancel context.CancelFunc) {
 			ec := countedConfig(t, now, counterStoreFunc(func(_ context.Context, command CounterCommand) (CounterResult, error) {
 				return NewCounterResult(command, CounterCommitted, snapshotFor(command, 1))
@@ -304,6 +311,8 @@ func TestEvidenceEvaluateConservesEachLaterFailure(t *testing.T) {
 		}, cancelled},
 		{"deadline after carrier", func(c *PhoneEvidenceIssuerConfig, now *time.Time, _ context.CancelFunc) {
 			calls := 0
+			// Reads: 1 start, 2 the check after resolution, 3 before
+			// evaluation, 4 after the carrier (issuance.go:593), which expires.
 			c.Clock = func() time.Time {
 				calls++
 				if calls > 3 {
@@ -311,7 +320,7 @@ func TestEvidenceEvaluateConservesEachLaterFailure(t *testing.T) {
 				}
 				return *now
 			}
-		}, func(_ PhoneEvidenceResult, err error) bool { return errors.Is(err, context.DeadlineExceeded) }},
+		}, refusedAtDeadline},
 		{"missing execution", func(c *PhoneEvidenceIssuerConfig, _ *time.Time, _ context.CancelFunc) {
 			c.Executor = evidenceExecutor{resolve: missingEvidence, execute: func(_ context.Context, i EvidenceIssue) (EvidenceExecution, error) {
 				return NewEvidenceExecution(i.Intent(), EvidenceMissing, EvidenceRecord{})
@@ -421,6 +430,7 @@ func TestEvidencePreparationTimeAgainstCarrierExpiry(t *testing.T) {
 				t.Fatal(err)
 			}
 			c.Carrier = carrier
+			// Reads 1-3 precede evaluation; read 4 is the preparation time.
 			calls := 0
 			c.Clock = func() time.Time {
 				calls++
@@ -473,6 +483,7 @@ func TestEvidenceSignalExpiringBeforePreparationDenies(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Evaluation = e
+	// Reads 1-3 precede evaluation; read 4 is the preparation time.
 	calls := 0
 	c.Clock = func() time.Time {
 		calls++

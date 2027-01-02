@@ -229,19 +229,19 @@ func TestObservedCaptchaRefusesIncompleteComposition(t *testing.T) {
 	}
 	o, intent, _ := observedCaptchaFixture(t, commandFlowInput())
 	attribution := CaptchaAuditAttribution{Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, CorrelationID: "AQEBAQEBAQEBAQEBAQEBAQ", PolicyID: "AQEBAQEBAQEBAQEBAQEBAQ", PolicyVersion: 3}
-	if _, err := (*ObservedCaptchaEvidenceIssuer)(nil).Issue(context.Background(), intent, nil, attribution); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := (*ObservedCaptchaEvidenceIssuer)(nil).Issue(context.Background(), intent, nil, attribution); got != (CaptchaEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Error("nil issuer issued", err)
 	}
-	if _, err := o.Issue(context.Background(), intent, []byte("synthetic-token"), attribution); errors.Is(err, ErrInvalidEvidenceRequest) {
-		t.Fatal("fixture: the well-formed attribution was refused", err)
+	if got, err := o.Issue(context.Background(), intent, []byte("synthetic-token"), attribution); err != nil || got.Outcome != EvidenceCommitted {
+		t.Fatal("fixture: the well-formed attribution did not issue", got.Outcome, err)
 	}
 	_, foreignIntent, _ := observedCaptchaFixture(t, commandFlowInput())
-	if _, err := o.Issue(context.Background(), foreignIntent, nil, attribution); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := o.Issue(context.Background(), foreignIntent, nil, attribution); got != (CaptchaEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Error("intent of another issuer issued", err)
 	}
 	unbuildable := attribution
 	unbuildable.PolicyID = ""
-	if _, err := o.Issue(context.Background(), intent, nil, unbuildable); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := o.Issue(context.Background(), intent, nil, unbuildable); got != (CaptchaEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Error("attribution without a policy issued", err)
 	}
 }
@@ -301,7 +301,7 @@ func TestObservedCaptchaLateAcknowledgementIsACommittedLoss(t *testing.T) {
 	}
 	result, err := o.Issue(context.Background(), intent, []byte("synthetic-token"), CaptchaAuditAttribution{Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, CorrelationID: identity.CommandID(command), PolicyID: command, PolicyVersion: 3})
 	var failure *CaptchaAuditError
-	if !errors.As(err, &failure) || failure != loss || loss.AppendOutcome() != audit.AppendCommitted || result.Outcome == EvidenceCommitted {
+	if !errors.As(err, &failure) || failure != loss || loss.AppendOutcome() != audit.AppendCommitted || result != (CaptchaEvidenceResult{Outcome: EvidenceDenied}) {
 		t.Fatal("a late acknowledgement was not a committed audit loss", err)
 	}
 }
@@ -318,7 +318,9 @@ func TestObservedCaptchaUnbuildableRejectionIsACommandOnlyLoss(t *testing.T) {
 	config.Clock = func() time.Time {
 		if verified {
 			after++
-			// The issuer's own read after verification keeps a usable time.
+			// Read 1 after verification is the issuer's own, which keeps a
+			// usable time; read 2 stamps the audit event and read 3 is the
+			// builder's clock, both of which then fail.
 			if after > 1 {
 				return time.Time{}
 			}
@@ -353,8 +355,8 @@ func TestObservedCaptchaUnbuildableRejectionIsACommandOnlyLoss(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = o.Issue(context.Background(), intent, []byte("synthetic-token"), CaptchaAuditAttribution{Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, CorrelationID: identity.CommandID(command), PolicyID: command, PolicyVersion: 3})
-	if !errors.Is(err, ErrCaptchaAuditUnavailable) || loss == nil || loss.Record().ID() != "" || loss.CommandID() != identity.CommandID(command) {
+	unbuilt, err := o.Issue(context.Background(), intent, []byte("synthetic-token"), CaptchaAuditAttribution{Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, CorrelationID: identity.CommandID(command), PolicyID: command, PolicyVersion: 3})
+	if !errors.Is(err, ErrCaptchaAuditUnavailable) || unbuilt != (CaptchaEvidenceResult{Outcome: EvidenceDenied}) || loss == nil || loss.Record().ID() != "" || loss.CommandID() != identity.CommandID(command) {
 		t.Fatal("an unbuildable rejection event was not a command-only audit loss", err)
 	}
 }

@@ -69,12 +69,12 @@ func TestCarrierAssessmentRefusals(t *testing.T) {
 	}
 	request := CarrierRequest{Binding: phoneBinding(), Phase: PhoneResetInitiation}
 	//glippy:ignore nil-context -- this test proves a nil context is rejected.
-	if _, err := e.Assess(nil, request); !errors.Is(err, ErrInvalidCarrierRequest) {
+	if got, err := e.Assess(nil, request); got.state != nil || !errors.Is(err, ErrInvalidCarrierRequest) {
 		t.Fatal("nil context assessed", err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := e.Assess(cancelled, request); !errors.Is(err, context.Canceled) {
+	if got, err := e.Assess(cancelled, request); got.state != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled context assessed", err)
 	}
 	cc := carrierConfig(t, &now)
@@ -83,7 +83,7 @@ func TestCarrierAssessmentRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := unclocked.Assess(context.Background(), request); !errors.Is(err, ErrCarrierEvaluationUnavailable) {
+	if got, err := unclocked.Assess(context.Background(), request); got.state != nil || !errors.Is(err, ErrCarrierEvaluationUnavailable) {
 		t.Fatal("assessed with an unusable clock", err)
 	}
 	if canonicalRecoveryNumber("+35840x234567") {

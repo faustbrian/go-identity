@@ -36,7 +36,7 @@ func TestCaptchaNativeRestoreRefusals(t *testing.T) {
 	prepared := issue.Prepared()
 	forged := prepared
 	forged.Signature[0] ^= 1
-	if _, err := issuer.RestoreCaptchaIssue(forged); !errors.Is(err, ErrInvalidEvidenceExecution) {
+	if got, err := issuer.RestoreCaptchaIssue(forged); got.state != nil || !errors.Is(err, ErrInvalidEvidenceExecution) {
 		t.Fatal("a prepared issue with a forged signature restored", err)
 	}
 	aliased := prepared
@@ -61,7 +61,7 @@ func TestCaptchaNativeRestoreRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rotated.RestoreCaptchaIssue(prepared); !errors.Is(err, ErrInvalidEvidenceExecution) {
+	if got, err := rotated.RestoreCaptchaIssue(prepared); got.state != nil || !errors.Is(err, ErrInvalidEvidenceExecution) {
 		t.Fatal("an issue referencing a dropped replay key restored", err)
 	}
 	pc := testPolicyConfig()
@@ -83,7 +83,7 @@ func TestCaptchaNativeRestoreRefusals(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := relaxed.RestoreCaptchaIssue(prepared); !errors.Is(err, ErrInvalidEvidenceExecution) {
+	if got, err := relaxed.RestoreCaptchaIssue(prepared); got.state != nil || !errors.Is(err, ErrInvalidEvidenceExecution) {
 		t.Fatal("an issue restored under a policy without CAPTCHA", err)
 	}
 }

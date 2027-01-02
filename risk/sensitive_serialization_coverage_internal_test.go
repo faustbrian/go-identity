@@ -1,6 +1,7 @@
 package risk
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"testing"
@@ -107,5 +108,17 @@ func TestSensitiveValuesFormatRedactedAndRefuseSerialization(t *testing.T) {
 		if out, err := value.MarshalText(); out != nil || !errors.Is(err, ErrSensitiveSerialization) {
 			t.Errorf("%s text-encoded as %q, %v", name, out, err)
 		}
+	}
+	// Redaction does not depend on emptiness, and the standard encoder takes
+	// the same refusal path.
+	key, err := NewEvidenceKey(1, []byte("0123456789abcdef0123456789abcdef"), []byte("fedcba9876543210fedcba9876543210"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprintf("%+v", key); got != "risk.EvidenceKey(redacted)" {
+		t.Fatal("a populated key formatted its fields", got)
+	}
+	if out, err := json.Marshal(struct{ Key EvidenceKey }{key}); out != nil || !errors.Is(err, ErrSensitiveSerialization) {
+		t.Fatal("the standard encoder serialized a populated key", err)
 	}
 }

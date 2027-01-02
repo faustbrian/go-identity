@@ -78,7 +78,7 @@ func TestEvidencePrepareUseRefusals(t *testing.T) {
 	issuer, original, request, _ := committedUse(t, nil, nil)
 	bad := original
 	bad.Actor = ""
-	if _, err := issuer.PrepareUse(context.Background(), bad, request); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := issuer.PrepareUse(context.Background(), bad, request); got.state != nil || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Fatal("use prepared from an unbuildable original", err)
 	}
 	now := testContext().Now
@@ -100,7 +100,7 @@ func TestEvidencePrepareUseRefusals(t *testing.T) {
 		}
 		return now
 	}
-	if _, err := issuer.PrepareUse(ctx, original, request); !errors.Is(err, context.Canceled) {
+	if got, err := issuer.PrepareUse(ctx, original, request); got.state != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation at the final clock read admitted the use", err)
 	}
 }

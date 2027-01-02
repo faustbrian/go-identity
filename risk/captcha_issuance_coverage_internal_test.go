@@ -88,13 +88,13 @@ func TestCaptchaEvidenceRecoverRefusals(t *testing.T) {
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
 	//glippy:ignore nil-context -- this test proves a nil context is rejected.
-	if _, err := issuer.Recover(nil, intent); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := issuer.Recover(nil, intent); got != (CaptchaEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Fatal("nil context recovered", err)
 	}
-	if _, err := issuer.Recover(context.Background(), foreign); !errors.Is(err, ErrInvalidEvidenceRequest) {
+	if got, err := issuer.Recover(context.Background(), foreign); got != (CaptchaEvidenceResult{}) || !errors.Is(err, ErrInvalidEvidenceRequest) {
 		t.Fatal("foreign intent recovered", err)
 	}
-	if _, err := issuer.Recover(cancelled, intent); !errors.Is(err, context.Canceled) {
+	if got, err := issuer.Recover(cancelled, intent); got != (CaptchaEvidenceResult{}) || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled context recovered", err)
 	}
 	now := testContext().Now
@@ -118,7 +118,7 @@ func TestCaptchaEvidenceRecoverRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	clockValid = false
-	if _, err := recovering.Recover(context.Background(), mine); !errors.Is(err, ErrInvalidContext) {
+	if got, err := recovering.Recover(context.Background(), mine); got != (CaptchaEvidenceResult{}) || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("recovered with an unusable clock", err)
 	}
 	clockValid = true
@@ -193,7 +193,7 @@ func TestCaptchaEvidenceIssueTimeEdges(t *testing.T) {
 			got, err := issuer.Issue(context.Background(), intent, []byte("synthetic-token"))
 			switch {
 			case row.invalid:
-				if !errors.Is(err, ErrInvalidContext) || executed {
+				if got != (CaptchaEvidenceResult{}) || !errors.Is(err, ErrInvalidContext) || executed {
 					t.Fatal("issued with an unusable clock", err)
 				}
 			case row.committed:

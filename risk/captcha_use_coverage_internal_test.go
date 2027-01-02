@@ -15,7 +15,7 @@ func TestCaptchaUseZeroValuesAndPrecheckDeadline(t *testing.T) {
 	}
 	f := newCaptchaUseResolutionFixture(t)
 	f.issuer.state.config.Clock = jumpingClock(f.now, 1, f.issuer.state.config.Timeout)
-	if _, err := f.issuer.PrecheckUse(t.Context(), f.original, f.consumer, f.record); !errors.Is(err, ErrInvalidEvidenceExecution) {
+	if got, err := f.issuer.PrecheckUse(t.Context(), f.original, f.consumer, f.record); got.state != nil || !errors.Is(err, ErrInvalidEvidenceExecution) {
 		t.Fatal("a precheck past its deadline admitted the use", err)
 	}
 }
@@ -25,7 +25,7 @@ func TestCaptchaUseZeroValuesAndPrecheckDeadline(t *testing.T) {
 func TestCaptchaPrepareUseRefusals(t *testing.T) {
 	f := newCaptchaUseResolutionFixture(t)
 	f.issuer.state.config.Clock = func() time.Time { return time.Time{} }
-	if _, err := f.issuer.PrepareUse(t.Context(), f.intent, f.consumer); !errors.Is(err, ErrInvalidContext) {
+	if got, err := f.issuer.PrepareUse(t.Context(), f.intent, f.consumer); got.state != nil || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("use prepared with an unusable clock", err)
 	}
 	f = newCaptchaUseResolutionFixture(t)
@@ -34,7 +34,7 @@ func TestCaptchaPrepareUseRefusals(t *testing.T) {
 		cancel()
 		panic("resolver failed")
 	}
-	if _, err := f.issuer.PrepareUse(ctx, f.intent, f.consumer); !errors.Is(err, context.Canceled) {
+	if got, err := f.issuer.PrepareUse(ctx, f.intent, f.consumer); got.state != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation behind a panicking resolver was lost", err)
 	}
 	f = newCaptchaUseResolutionFixture(t)
@@ -49,7 +49,7 @@ func TestCaptchaPrepareUseRefusals(t *testing.T) {
 		}
 		return f.now
 	}
-	if _, err := f.issuer.PrepareUse(ctx, f.intent, f.consumer); !errors.Is(err, context.Canceled) {
+	if got, err := f.issuer.PrepareUse(ctx, f.intent, f.consumer); got.state != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation after the precheck admitted the use", err)
 	}
 }
