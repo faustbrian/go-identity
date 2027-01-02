@@ -146,7 +146,7 @@ func (v *PhoneRecoveryTOTPVerifier) Prepare(ctx context.Context, snapshot TOTPFa
 		return PreparedPhoneRecoveryTOTP{}, err
 	}
 	m, err := snapshot.Metadata()
-	if err != nil || !phoneRecoverySnapshot(m) || m.RowVersion == math.MaxUint64 || until.IsZero() || until.Year() < 1 || until.Year() > 9999 || until.Nanosecond()%1000 != 0 || !time.Now().Before(until) {
+	if err != nil || !phoneRecoverySnapshot(m) || m.RowVersion == math.MaxUint64 || until.IsZero() || until.UTC().Year() < 1 || until.UTC().Year() > 9999 || until.Nanosecond()%1000 != 0 || !time.Now().Before(until) {
 		return PreparedPhoneRecoveryTOTP{}, identity.ForbiddenError{}
 	}
 	_, input, err := phoneRecoveryCommand(command, m)

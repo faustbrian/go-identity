@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The OTP, TOTP and security-key enrollment preparers and the trusted
+  device issue check bound their lifetime years in UTC. A lifetime ending
+  inside year 9999 only in its own zone was admitted and then held as year
+  10000; it is now refused. Every other time range check also bounds the
+  year in UTC, which is unchanged for UTC inputs.
+
 - The MFA factors privacy export refuses a database holding security-key
   enrollments without the confirmed-factor table, or the reverse, instead
   of silently omitting pending keys.

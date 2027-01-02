@@ -112,7 +112,7 @@ func (p *TOTPEnrollmentPreparer) Prepare(ctx context.Context, r TOTPEnrollmentPr
 		return PreparedTOTPEnrollment{}, invalidAuthority()
 	}
 	expires := r.CreatedAt.Add(r.TTL)
-	if r.AuthorityVersion == 0 || r.AuthorityVersion == math.MaxUint64 || r.Profile.Validate() != nil || (r.Profile.Digits != 6 && r.Profile.Digits != 8) || r.CreatedAt.IsZero() || r.CreatedAt.Year() < 1 || r.CreatedAt.Year() > 9999 || r.CreatedAt.Nanosecond()%1000 != 0 || r.TTL < time.Second || r.TTL > 15*time.Minute || r.TTL%time.Microsecond != 0 || expires.Year() > 9999 {
+	if r.AuthorityVersion == 0 || r.AuthorityVersion == math.MaxUint64 || r.Profile.Validate() != nil || (r.Profile.Digits != 6 && r.Profile.Digits != 8) || r.CreatedAt.IsZero() || r.CreatedAt.UTC().Year() < 1 || r.CreatedAt.UTC().Year() > 9999 || r.CreatedAt.Nanosecond()%1000 != 0 || r.TTL < time.Second || r.TTL > 15*time.Minute || r.TTL%time.Microsecond != 0 || expires.UTC().Year() > 9999 {
 		return PreparedTOTPEnrollment{}, invalidAuthority()
 	}
 	binding, err := totpEncryptionContext(r.TenantID, r.UserID, r.FactorID, 1, r.Profile)

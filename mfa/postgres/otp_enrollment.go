@@ -51,8 +51,8 @@ func NewPreparedOTPEnrollment(m PendingOTPMetadata) (PreparedOTPEnrollment, erro
 	}
 	if m.AuthorityVersion == 0 || m.AuthorityVersion == math.MaxUint64 || m.IdentifierVersion == 0 || m.VerificationVersion == 0 ||
 		(m.Channel != delivery.ChannelEmail && m.Channel != delivery.ChannelSMS) ||
-		m.CreatedAt.IsZero() || m.CreatedAt.Year() < 1 || m.CreatedAt.Year() > 9999 || m.CreatedAt.Nanosecond()%1000 != 0 ||
-		m.ExpiresAt.IsZero() || m.ExpiresAt.Year() > 9999 || m.ExpiresAt.Nanosecond()%1000 != 0 ||
+		m.CreatedAt.IsZero() || m.CreatedAt.UTC().Year() < 1 || m.CreatedAt.UTC().Year() > 9999 || m.CreatedAt.Nanosecond()%1000 != 0 ||
+		m.ExpiresAt.IsZero() || m.ExpiresAt.UTC().Year() > 9999 || m.ExpiresAt.Nanosecond()%1000 != 0 ||
 		!m.ExpiresAt.After(m.CreatedAt) || m.ExpiresAt.Sub(m.CreatedAt) < time.Second || m.ExpiresAt.Sub(m.CreatedAt) > 15*time.Minute {
 		return PreparedOTPEnrollment{}, invalidAuthority()
 	}

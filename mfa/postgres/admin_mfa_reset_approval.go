@@ -55,7 +55,7 @@ func (o adminMFAResetApprovalOriginal) validate() error {
 // them. Reject precision loss rather than quietly changing an original cutoff
 // when PostgreSQL stores the record at microsecond precision.
 func adminMFAResetApprovalTime(t time.Time) bool {
-	return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999 && t.Nanosecond()%1000 == 0
+	return !t.IsZero() && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999 && t.Nanosecond()%1000 == 0
 }
 
 func (o adminMFAResetApprovalOriginal) digest() ([32]byte, error) {

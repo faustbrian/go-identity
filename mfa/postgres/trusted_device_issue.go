@@ -241,7 +241,7 @@ func trustedDeviceIssueSessionArguments(record session.Session, commandID []byte
 }
 
 func trustedDeviceIssueTime(instant time.Time) bool {
-	return !instant.IsZero() && instant.Year() >= 1 && instant.Year() <= 9999 && instant.Nanosecond()%1000 == 0
+	return !instant.IsZero() && instant.UTC().Year() >= 1 && instant.UTC().Year() <= 9999 && instant.Nanosecond()%1000 == 0
 }
 
 const trustedDeviceIssueSessionSQL = `SELECT true FROM @schema@.sessions s
