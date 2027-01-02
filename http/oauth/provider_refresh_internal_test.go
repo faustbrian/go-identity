@@ -38,7 +38,7 @@ func providerRefreshFixture(t *testing.T) (ProviderRefreshConfig, *providerRefre
 }
 
 func providerRefreshRequest(body string, mutate func(*http.Request)) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "https://app.example/v1/account/refresh-token", strings.NewReader(body))
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "https://app.example/v1/account/refresh-token", strings.NewReader(body))
 	r.RequestURI = r.URL.RequestURI()
 	r.RemoteAddr = "192.0.2.1:1234"
 	r.Header.Set("Origin", "https://app.example")

@@ -35,7 +35,7 @@ func providerInfoFixture(t *testing.T) (ProviderInfoConfig, *providerInfoTestSer
 }
 
 func providerInfoRequest(mutate func(*http.Request)) *http.Request {
-	r := httptest.NewRequest(http.MethodGet, "https://app.example/v1/account/provider-info?accountID=account-a", nil)
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodGet, "https://app.example/v1/account/provider-info?accountID=account-a", nil)
 	r.RequestURI = r.URL.RequestURI()
 	r.RemoteAddr = "192.0.2.1:1234"
 	r.AddCookie(&http.Cookie{Name: "__Host-identity_session", Value: strings.Repeat("A", 43)})

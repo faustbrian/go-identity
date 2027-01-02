@@ -130,7 +130,7 @@ func accountUnlinkBody(revoke bool) string {
 }
 
 func accountUnlinkRequest(body string, mutate func(*http.Request)) *http.Request {
-	r := httptest.NewRequest(http.MethodPost, "https://app.example/v1/account/unlink", strings.NewReader(body))
+	r := httptest.NewRequestWithContext(context.Background(), http.MethodPost, "https://app.example/v1/account/unlink", strings.NewReader(body))
 	r.RequestURI = r.URL.RequestURI()
 	r.RemoteAddr = "192.0.2.1:1234"
 	r.Header.Set("Origin", "https://app.example")
@@ -250,7 +250,7 @@ func TestAccountUnlinkRefusesBeforeTheOwners(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := accountUnlinkFixture(t)
 			edit(t, f)
-			if w := serveAccountUnlinkFeature(t, f.config, accountUnlinkRequest(accountUnlinkBody(false), nil)); w.Code != 403 || f.proofs.calls != 0 {
+			if w := serveAccountUnlinkFeature(t, f.config, accountUnlinkRequest(accountUnlinkBody(false), nil)); w.Code != http.StatusForbidden || f.proofs.calls != 0 {
 				t.Fatal("the CSRF check passed", w.Code)
 			}
 		})
