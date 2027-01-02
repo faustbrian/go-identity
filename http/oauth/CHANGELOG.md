@@ -6,6 +6,10 @@
   guard also hook `FlushError`. Behind a writer with `FlushError` but no
   `http.Flusher`, a flush through `http.ResponseController` skipped their
   commit decision and header custody.
+- The proxy forward callback answers a request that ends while its
+  callback is being decoded with 503 `unavailable`, not 400
+  `invalid_request`, so a client never treats a cancelled request as
+  malformed.
 
 - Add `FormPostCallbackConfig.Link` and `Config.FormPostLink` for explicit
   account links of a form_post provider. A form_post link-start sets the

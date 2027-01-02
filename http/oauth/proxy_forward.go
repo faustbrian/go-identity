@@ -222,10 +222,20 @@ func NewProxyForwardHandler(c ProxyForwardConfig) (http.Handler, error) {
 // borrow refusal that otherwise needs a concurrent cancellation.
 var proxyForwardLookupCheckpoint = func(context.Context) {}
 
+// proxyForwardDecodeFailure refuses a callback the decode could not read:
+// unavailable when the request ended mid-decode, so a client never treats a
+// cancelled request as malformed, and invalid input otherwise.
+func proxyForwardDecodeFailure(ctx context.Context) error {
+	if ctx.Err() != nil {
+		return identityhttp.ErrUnavailable
+	}
+	return identityhttp.ErrInvalidInput
+}
+
 func proxyForwardParsedLookup(ctx context.Context, c ProxyForwardConfig, rawQuery string) (oauthproxy.CallbackLookup, error) {
 	query, err := oauth.ParseQueryCallback(ctx, rawQuery, c.Provider)
 	if err != nil {
-		return oauthproxy.CallbackLookup{}, identityhttp.ErrInvalidInput
+		return oauthproxy.CallbackLookup{}, proxyForwardDecodeFailure(ctx)
 	}
 	defer query.Destroy()
 	var digest [32]byte
@@ -242,7 +252,7 @@ func proxyForwardParsedLookup(ctx context.Context, c ProxyForwardConfig, rawQuer
 		err = identityhttp.ErrInvalidInput
 	}
 	if err != nil {
-		return oauthproxy.CallbackLookup{}, identityhttp.ErrInvalidInput
+		return oauthproxy.CallbackLookup{}, proxyForwardDecodeFailure(ctx)
 	}
 	return oauthproxy.CallbackLookup{StateDigest: digest, ProductionDeployment: c.ProductionDeployment,
 		ProductionCallback: c.Provider.RedirectURI, ProviderID: c.Provider.ID, ProviderVersion: c.Provider.Version,

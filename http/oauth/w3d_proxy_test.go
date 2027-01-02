@@ -68,7 +68,8 @@ func TestW3DProxyForwardOriginalAttributionRefusals(t *testing.T) {
 }
 
 // A cancellation just before the parsed state is borrowed refuses the
-// request as invalid before any rate debit or native lookup.
+// request as unavailable, not malformed, before any rate debit or native
+// lookup.
 func TestW3DProxyForwardCancellationBeforeStateBorrow(t *testing.T) {
 	//glippy:ignore resource-not-closed -- borrowed rate is closed by signinStartFixture's registered cleanup
 	c, probe, rate, request := proxyForwardFixture(t)
@@ -77,7 +78,7 @@ func TestW3DProxyForwardCancellationBeforeStateBorrow(t *testing.T) {
 	restore := oauthhttp.SetProxyForwardLookupCheckpointForTest(func(context.Context) { cancel() })
 	defer restore()
 	w := serveProxyForward(t, c, request.WithContext(ctx))
-	requireRefusal(t, w, http.StatusBadRequest)
+	requireRefusal(t, w, http.StatusServiceUnavailable)
 	requireProxyForwardPrivate(t, w)
 	if probe.lookupCalls != 0 || probe.sourceCalls != 0 || probe.handleCalls != 0 || len(rate.requests) != 0 {
 		t.Fatal("a cancelled state borrow reached admission")
