@@ -133,6 +133,13 @@ type ReadResponse struct {
 	NextCursor   identity.UserID  `json:"nextCursor,omitempty"`
 }
 
+// ambiguousMutation answers a mutation the owner ran and may have committed
+// when nothing ties its receipt to this request: the outcome is unknown and
+// the owner-supplied command is withheld, never echoed.
+func ambiguousMutation() MutationResponse {
+	return MutationResponse{CommitOutcome: "unknown", Error: "unavailable"}
+}
+
 func mutationResponse(in *requestInput, result organization.StoreResult, err error) (int, MutationResponse) {
 	out := MutationResponse{CommitOutcome: "none"}
 	status := 200
@@ -173,19 +180,19 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		validRecord = result.InvitationID == in.invitationID && b.RecordID == string(in.invitationID) && result.OrganizationID == in.org
 	}
 	if b.ValidateFor(in.commandDescriptor()) != nil || b.TenantID != in.auth.TenantID || b.ActorKind != authorization.SubjectUser || b.ActorID != identity.ActorID(in.actor) || b.UserID != target || result.MemberID != b.UserID || !validRecord {
-		return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
+		return 503, ambiguousMutation()
 	}
 	// The binding does not contain the organization epoch. A committed mutation
 	// for another epoch cannot establish this request's original correlation;
 	// reject it before exporting metadata. Genuine unknown receipts have no
 	// committed versions and retain their validated binding for reconciliation.
 	if (in.op == organization.LeaveMember || in.op == organization.OwnerTransfer || lifecycleOperation(in.op) || in.op == organization.Delete || teamMembershipMutation(in.op) || teamCRUDMutation(in.op) || roleCRUDMutation(in.op)) && r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.BeforeVersion != in.orgVersion || r.Feature.AfterVersion != in.orgVersion+1) {
-		return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
+		return 503, ambiguousMutation()
 	}
 	// Native expiry receipts advance the invitation epoch, not the organization
 	// epoch. Withhold another intent's binding before exporting correlation.
 	if in.op == organization.InvitationExpire && r.Outcome == identity.CommitOutcomeCommitted && (r.Feature == nil || r.Feature.Operation != in.op.Descriptor() || r.Feature.BeforeVersion != in.invitationVersion || r.Feature.AfterVersion != in.invitationVersion+1) {
-		return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
+		return 503, ambiguousMutation()
 	}
 	out.CommandID, out.OrganizationID, out.MemberID = b.CommandID, result.OrganizationID, result.MemberID
 	if teamCRUDMutation(in.op) {
@@ -199,8 +206,11 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 	}
 	out.Recovery = &CommandScope{CommandID: b.CommandID, TenantID: b.TenantID, UserID: b.UserID, ActorID: b.ActorID, ActorKind: b.ActorKind, OperationID: b.OperationID, RecordID: b.RecordID, PolicyID: b.PolicyID, PolicyVersion: b.PolicyVersion, SchemaID: b.SchemaID, SchemaVersion: b.SchemaVersion, CorrelationID: b.CorrelationID}
 	if r.Outcome == identity.CommitOutcomeInvalid {
-		if err == nil {
-			status, out.Error = 503, "unavailable"
+		if status >= 500 || err == nil {
+			// A receipt bound to this request without a valid outcome does not
+			// prove the owner did not commit: unknown, with the validated
+			// correlation kept for reconciliation as for an unknown outcome.
+			out.CommitOutcome, status, out.Error = "unknown", 503, "unavailable"
 		}
 		return status, out
 	}
@@ -214,7 +224,7 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		// retry. Report the original transition, not the current selection.
 		expectedBefore = r.Feature.BeforeVersion
 		if r.Outcome == identity.CommitOutcomeCommitted && (expectedBefore == 0 || expectedBefore == ^uint64(0)) {
-			return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
+			return 503, ambiguousMutation()
 		}
 	}
 	if in.op == organization.Create || in.op == organization.InvitationSend {
@@ -246,7 +256,7 @@ func mutationResponse(in *requestInput, result organization.StoreResult, err err
 		out.CommitOutcome = "in_progress"
 		status, out.Error = 409, "in_progress"
 	default:
-		return 503, MutationResponse{CommitOutcome: "none", Error: "unavailable"}
+		return 503, ambiguousMutation()
 	}
 	return status, out
 }

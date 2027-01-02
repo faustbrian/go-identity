@@ -88,7 +88,7 @@ func TestOrganizationInvalidNativeOutcomeWithoutErrorDenies(t *testing.T) {
 	r := request(f, "/v1/organization/create", `{"name":"Name","slug":"slug"}`, true)
 	w := serve(t, h, r)
 	var out organizationhttp.MutationResponse
-	if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != 503 || out.Committed || out.CommitOutcome != "none" || out.Error != "unavailable" || out.CommandID == "" || out.Recovery == nil || out.Recovery.CommandID != out.CommandID {
+	if json.Unmarshal(w.Body.Bytes(), &out) != nil || w.Code != 503 || out.Committed || out.CommitOutcome != "unknown" || out.Error != "unavailable" || out.CommandID == "" || out.Recovery == nil || out.Recovery.CommandID != out.CommandID {
 		t.Fatal("invalid native outcome was accepted or lost safe original correlation", w.Code)
 	}
 	assertWireResponse(t, document, r, w)

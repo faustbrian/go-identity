@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- An organization mutation the owner ran, whose receipt nothing ties to the
+  request (a binding or actor mismatch, a committed receipt for another
+  organization or invitation epoch, or an active selection committed from an
+  impossible version), now answers 503 with `commitOutcome` `"unknown"` and
+  withholds the owner-supplied command, instead of `"none"`, which told the
+  client nothing happened. A receipt bound to the request without a valid
+  outcome also answers `"unknown"`, keeping its validated correlation.
+
 - `AdminRateLimiter.AdmitEnforcementUpdate` also admits
   `identity.sso.enforcement.recovery-exclusion`, charged to the same shared
   administrative budget as the enforcement update.

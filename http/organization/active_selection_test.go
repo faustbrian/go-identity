@@ -16,6 +16,9 @@ import (
 type activeOrganizationPort struct {
 	set organization.ActiveOrganizationOperationRequest
 	get organization.ActiveOrganizationReadRequest
+	// zeroBefore commits a transition from version 0, which no live session
+	// has, so the receipt cannot be this request's.
+	zeroBefore bool
 }
 
 func (p *activeOrganizationPort) SetActiveOrganization(_ context.Context, r organization.ActiveOrganizationOperationRequest, _ string) (organization.StoreResult, error) {
@@ -25,11 +28,15 @@ func (p *activeOrganizationPort) SetActiveOrganization(_ context.Context, r orga
 		return organization.StoreResult{}, err
 	}
 	op := organization.ActiveSet.Descriptor()
+	before := uint64(1)
+	if p.zeroBefore {
+		before = 0
+	}
 	return organization.StoreResult{
 		Receipt: identity.CommandResult{
 			Binding: identity.CommandBinding{CommandID: command, TenantID: r.Authentication.TenantID, UserID: "user-a", ActorID: "user-a", ActorKind: authorization.SubjectUser, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, PolicyID: "organization-policy", PolicyVersion: 1, RecordID: r.SessionID, CorrelationID: r.CorrelationID},
 			Outcome: identity.CommitOutcomeCommitted, AuditEventID: "selection-event",
-			Feature: &identity.FeatureReceipt{Operation: op, BeforeVersion: 1, AfterVersion: 2},
+			Feature: &identity.FeatureReceipt{Operation: op, BeforeVersion: before, AfterVersion: before + 1},
 		},
 		MemberID: "user-a",
 	}, nil
