@@ -166,6 +166,15 @@ func testActiveTOTPPrimaryCustody(t *testing.T, ctx context.Context, pool *datab
 		if err := json.Unmarshal(wire, &v); err != nil {
 			t.Fatal(err)
 		}
+		// Control: the unchanged snapshot re-encoded the same way restores,
+		// so each tampered row below is refused for its own field.
+		unchanged, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, err := source.RestoreRegeneration(ctx, request, unchanged); err != nil || p == nil {
+			t.Fatal("the unchanged re-encoded snapshot did not restore", err)
+		}
 		for name, change := range map[string]func(*activePrimarySnapshot){
 			"another schema":  func(v *activePrimarySnapshot) { v.Schema = 2 },
 			"another profile": func(v *activePrimarySnapshot) { v.Profile.Audience = "service-b" },
