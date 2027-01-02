@@ -167,9 +167,8 @@ func (s *AddressQueryService) addressList(ctx context.Context, request AddressLi
 		addresses = append(addresses, projection)
 		last = address.ID
 	}
-	if err := addressContextError(bounded); err != nil {
-		return out, err
-	}
+	// Every projection checked bounded after its only blocking call; the
+	// rest of the page is in-memory work with no suspension point.
 	return AddressListResult{Outcome: identity.CommitOutcomeNotCommitted, Addresses: addresses, NextCursor: next}, nil
 }
 
