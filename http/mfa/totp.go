@@ -344,7 +344,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			// bearer over in the handoff cookie instead of the body: the body
 			// then omits token, and both at once are refused.
 			handoff, handoffErr := r.Cookie(oauthMFAHandoffCookie)
-			fromCookie := c.OAuthPrimary && handoffErr == nil
+			fromCookie := c.OAuthPrimary && handoffErr == nil && handoff != nil
 			if _, ok := body["token"]; ok && fromCookie {
 				return s, identityhttp.ErrInvalidInput
 			}
