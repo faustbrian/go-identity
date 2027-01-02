@@ -179,7 +179,8 @@ func testNativeTrustedDeviceUseCounters(t *testing.T, ctx context.Context, pool 
 					}
 				}
 				coordinator, binding, command, plan := prepareTrustedDeviceCounterReservation(t, pool, repository, profile.schema+"-device")
-				_, _, err = coordinator.ReserveCommand(ctx, binding, command, plan)
+				var reservation kernel.Reservation
+				reservation, _, err = coordinator.ReserveCommand(ctx, binding, command, plan)
 				if stage < len(forward) {
 					if err == nil {
 						t.Fatal("device reservation admitted before staged cutover", stage, err)
@@ -198,6 +199,20 @@ func testNativeTrustedDeviceUseCounters(t *testing.T, ctx context.Context, pool 
 				}
 				if err != nil {
 					t.Fatal("actual trusted-device reservation failed after cutover", err)
+				}
+				// Execution admits the charge against the completion the Work
+				// selected, then reaches the fixture feature, whose apply is
+				// deliberately unavailable; a refused admission is forbidden.
+				w, err := coordinator.Begin(ctx, reservation)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, err = coordinator.ApplyFeature(ctx, w, command)
+				coordinator.Abort(w, identity.UnavailableError{})
+				var forbidden identity.ForbiddenError
+				var unavailable identity.UnavailableError
+				if errors.As(err, &forbidden) || !errors.As(err, &unavailable) {
+					t.Fatal("the trusted-device charge was not admitted against its own completion", err)
 				}
 			}
 			var capabilities, sessions, charges, snapshots int

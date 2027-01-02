@@ -9,6 +9,7 @@ import (
 
 	"github.com/faustbrian/go-authorization/v3"
 	identity "github.com/faustbrian/go-identity"
+	identitypostgres "github.com/faustbrian/go-identity/postgres"
 	"github.com/faustbrian/go-identity/risk"
 )
 
@@ -104,6 +105,9 @@ func TestBoundedExecutorCallerShapeRefusesEachOversizedPart(t *testing.T) {
 	} {
 		dc := base()
 		tc.change(&dc)
+		if err := dc.Validate(); err != nil {
+			t.Fatal("the caller is not otherwise valid", name, err)
+		}
 		if got := boundedExecutorCallerShape(dc); got != tc.ok {
 			t.Fatal("the executor caller shape", name, got, dc.Validate())
 		}
@@ -163,6 +167,31 @@ func TestPrepareEmailChangeCommandCountersRefusesEachInvalidInput(t *testing.T) 
 	} {
 		if err := prepare(); !errors.Is(err, risk.ErrInvalidCounterCommand) {
 			t.Fatal("email change counters were prepared for", name, err)
+		}
+	}
+}
+
+// An MFA counter charge belongs to its Work's completion only when its user
+// is the completion's user and its capability is both the child capability
+// and the completion; each mismatch is refused alone.
+func TestMFACompletionCounterScopeRefusesEachMismatch(t *testing.T) {
+	child := identitypostgres.CapabilityPlan{CapabilityID: "AQEBAQEBAQEBAQEBAQEBAQ"}
+	completion := identitypostgres.MFACompletionPlan{ID: "AQEBAQEBAQEBAQEBAQEBAQ", UserID: "subject"}
+	if !mfaCompletionCounterScope("subject", "AQEBAQEBAQEBAQEBAQEBAQ", child, completion) {
+		t.Fatal("the charge's own completion was refused")
+	}
+	otherChild := child
+	otherChild.CapabilityID = "AgICAgICAgICAgICAgICAg"
+	otherCompletion := completion
+	otherCompletion.ID = "AgICAgICAgICAgICAgICAg"
+	for name, ok := range map[string]bool{
+		"another user":                  mfaCompletionCounterScope("other", "AQEBAQEBAQEBAQEBAQEBAQ", child, completion),
+		"another charged capability":    mfaCompletionCounterScope("subject", "AgICAgICAgICAgICAgICAg", child, completion),
+		"a child of another capability": mfaCompletionCounterScope("subject", "AQEBAQEBAQEBAQEBAQEBAQ", otherChild, completion),
+		"another completion":            mfaCompletionCounterScope("subject", "AQEBAQEBAQEBAQEBAQEBAQ", child, otherCompletion),
+	} {
+		if ok {
+			t.Fatal("an MFA counter charge matched", name)
 		}
 	}
 }

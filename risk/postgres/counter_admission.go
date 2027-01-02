@@ -46,7 +46,10 @@ func (r *Repository) CheckCommandCounters(ctx context.Context, w identitypostgre
 	}
 	if nativeMFACounterAction(native.scope.Operation) && native.capabilityID != "" {
 		child, completion, scopeErr := w.MFACompletionScope(r)
-		if scopeErr != nil || native.subject.User != string(completion.UserID) || native.capabilityID != child.CapabilityID || child.CapabilityID != string(completion.ID) {
+		if scopeErr != nil {
+			return deny()
+		}
+		if !mfaCompletionCounterScope(native.subject.User, native.capabilityID, child, completion) {
 			return deny()
 		}
 	}
@@ -297,4 +300,12 @@ func (r *Repository) readCurrentCounter(ctx context.Context, w counterReadWork, 
 		return deny()
 	}
 	return currentCounter{Counter: s, root: root}, nil
+}
+
+// mfaCompletionCounterScope reports whether an MFA counter charge belongs to
+// the completion its Work selected: the charge's user is the completion's
+// user, and its capability is both the child capability and the completion.
+// These select rate-limit scope, so the match is checked on its own.
+func mfaCompletionCounterScope(user, capability string, child identitypostgres.CapabilityPlan, completion identitypostgres.MFACompletionPlan) bool {
+	return user == string(completion.UserID) && capability == child.CapabilityID && child.CapabilityID == string(completion.ID)
 }
