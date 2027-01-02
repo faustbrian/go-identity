@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `RequestDecoder.RequiredCookieBearer`: `CookieBearer` with
+  `HeaderRequired` returning only the credential and an error, so a route
+  has one refusal path for a missing required cookie.
 - Add `AuthRateLimiter.AdmitSecurityKeyStepUpOptions`: the authenticated
   security-key step-up options arm's own tenant/IP and tenant/subject
   buckets (20 per 10 minutes each), separate from the login arm's pre-auth

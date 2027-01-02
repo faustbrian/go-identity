@@ -30,6 +30,17 @@ func (d *RequestDecoder) CookieBearer(r *http.Request, name string, requirement 
 	return d.cookieBearer(r, name, requirement, false)
 }
 
+// RequiredCookieBearer is CookieBearer with HeaderRequired for a cookie the
+// route cannot run without. A missing cookie is an error, so the caller has
+// one refusal path and never holds an absent credential with a nil error.
+// Every CookieBearer rule applies unchanged.
+func (d *RequestDecoder) RequiredCookieBearer(r *http.Request, name string) (authentication.BearerCredential, error) {
+	// Under HeaderRequired cookieBearer refuses a missing cookie with
+	// DecodeError, so a nil error always carries the found cookie.
+	credential, _, err := d.cookieBearer(r, name, HeaderRequired, false)
+	return credential, err
+}
+
 // AuxiliaryCookieBearer acquires exact auxiliary cookie custody only alongside
 // one syntactically valid direct Authorization bearer. It does not authenticate
 // either input: callers validate the original primary credential and auxiliary
