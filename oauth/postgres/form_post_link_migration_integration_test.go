@@ -103,6 +103,10 @@ func TestFormPostLinkMigrationAdmitsLinkStarts(t *testing.T) {
 	if n, definition := canonical(); n != 1 || !strings.Contains(definition, "identity.account.link-start") {
 		t.Fatal("the canonical constraint is not the wider one after the cutover", n, definition)
 	}
+	var validated bool
+	if err := db.QueryRow(ctx, `SELECT convalidated FROM pg_constraint WHERE conrelid='oauth_rp.transactions'::regclass AND conname='transactions_response_mode_form_post_check'`).Scan(&validated); err != nil || !validated {
+		t.Fatal("the canonical constraint is not validated after the cutover", err)
+	}
 	if err := insert("identity.account.link-start", true); err != nil {
 		t.Fatal("a form_post link row was refused after the cutover", err)
 	}

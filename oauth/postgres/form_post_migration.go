@@ -66,8 +66,8 @@ ALTER TABLE @schema@.transactions VALIDATE CONSTRAINT transactions_response_mode
 // FormPostLinkMigrationSource extends the form_post response mode to
 // explicit account linking (identity.account.link-start), which v1 requires
 // for the Apple form_post profile. Apply after FormPostMigrationSource on the
-// same primary, before serving form_post link starts. Version and Version+1
-// are caller-selected unused positive history versions.
+// same primary, before serving form_post link starts. Version, Version+1
+// and Version+2 are caller-selected unused positive history versions.
 //
 // Version adds the wider constraint NOT VALID beside the signin-only one,
 // skipping the scan, under a bounded lock; Version+1 validates it under a
@@ -83,7 +83,7 @@ type FormPostLinkMigrationSource struct {
 
 var _ migrations.Source = FormPostLinkMigrationSource{}
 
-// Load returns both expansion steps without IO. An invalid schema or version,
+// Load returns all three expansion steps without IO. An invalid schema or version,
 // a nil context or cancellation return no partial history.
 func (s FormPostLinkMigrationSource) Load(ctx context.Context) ([]migrations.Migration, error) {
 	if ctx == nil || !rpSchemaName(s.Schema) || s.Version == 0 || s.Version >= migrations.Version(math.MaxInt64-1) {
