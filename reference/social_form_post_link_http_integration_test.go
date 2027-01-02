@@ -262,14 +262,18 @@ func proveReferenceSocialFormPostLinkHTTP(t *testing.T, ctx context.Context, bas
 	// Replayed POST: the receipt is one-use.
 	refusedPost(post(a.raw, a.frontchannel), "a replayed form-post POST")
 
-	// Condition 3: a result from this session's flow, presented by another
-	// user's session, is refused by the unchanged link path.
-	sealedB := seal(b)
+	// Condition 3: the live result presented by another user's session, or
+	// by another session of the same user, is refused without an exchange
+	// and without spending the owner's transaction: the owner completes the
+	// same result below.
 	otherCookies, _ := second()
 	other := browser(otherCookies)
-	refusedGet(complete(other, sealedB), "another session presenting the result")
-	if accounts(user) != 0 {
-		t.Fatal("a refused completion linked the owner")
+	sameUser, _ := fresh()
+	exchanges := provider.exchanges.Load()
+	refusedGet(complete(other, sealedA), "another user's session presenting the live result")
+	refusedGet(complete(browser(sameUser), sealedA), "another session of the same user presenting the live result")
+	if received, closed := transaction(a.transaction); !received || closed || accounts(user) != 0 || provider.exchanges.Load() != exchanges {
+		t.Fatal("a foreign presentation spent or linked the owner's transaction")
 	}
 	// A GET without the result cookie is refused.
 	refusedGet(complete(owner, ""), "a GET without the result cookie")
@@ -323,7 +327,8 @@ func proveReferenceSocialFormPostLinkHTTP(t *testing.T, ctx context.Context, bas
 		t.Fatal("a refused result closed the transaction or linked")
 	}
 
-	// The owner's session completes the sealed link once.
+	// The owner's session completes the sealed link once, after every
+	// foreign presentation above.
 	before := provider.exchanges.Load()
 	linked := complete(owner, sealedA)
 	if linked.StatusCode != http.StatusSeeOther || linked.Header.Get("Location") != origin+"/social/complete" || !cleared(linked) || accounts(user) != 1 || provider.exchanges.Load() != before+1 {
@@ -340,7 +345,6 @@ func proveReferenceSocialFormPostLinkHTTP(t *testing.T, ctx context.Context, bas
 	}
 	// The replay is only for the starting session: another user's session,
 	// or another session of the same user, is refused.
-	sameUser, _ := fresh()
 	refusedGet(complete(other, sealedA), "another user's session replaying the committed result")
 	refusedGet(complete(browser(sameUser), sealedA), "another session of the same user replaying the committed result")
 	if accounts(user) != 1 || provider.exchanges.Load() != before+1 {
