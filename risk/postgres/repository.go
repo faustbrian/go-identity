@@ -2,7 +2,6 @@ package postgres
 
 import (
 	"context"
-	"crypto/subtle"
 	"encoding/base64"
 	"fmt"
 	"io"
@@ -447,8 +446,8 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 	if err != nil || feature.Contributor != r.Descriptor() || feature.Operation != issueOperationFor(string(b.UserID)) || !issueTransition(transition) {
 		return unknown()
 	}
-	id, err := base64.RawURLEncoding.DecodeString(string(b.CommandID))
-	if err != nil || len(id) != 16 {
+	id, ok := recoveryCommandID(b.CommandID)
+	if !ok {
 		return unknown()
 	}
 	rows, err := w.Query(ctx, `SELECT record_id,user_id,command_purpose,binding_digest FROM `+r.schema+`.issued_evidence WHERE tenant_id=$1 AND command_id=$2`, string(b.TenantID), id)
@@ -467,9 +466,15 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 	if rows.Scan(&recordID, &userID, &purpose, &stored) != nil || rows.Next() || rows.Err() != nil {
 		return unknown()
 	}
-	digest := bindingDigest(b)
-	if recordID != b.RecordID || userID != string(b.UserID) || purpose != b.OperationID || len(stored) != 32 || subtle.ConstantTimeCompare(stored, digest[:]) != 1 {
+	if !issuedEvidenceMatches(b, recordID, userID, purpose, stored) {
 		return unknown()
 	}
 	return identitypostgres.RecoveryCommitted, nil
+}
+
+// issuedEvidenceMatches is the security refusal over one retained issued
+// evidence row: the record, user, purpose and binding digest must all be the
+// original command's.
+func issuedEvidenceMatches(b identity.CommandBinding, recordID, userID, purpose string, stored []byte) bool {
+	return recordID == b.RecordID && userID == string(b.UserID) && purpose == b.OperationID && bindingDigestMatches(b, stored)
 }

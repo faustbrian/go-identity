@@ -215,8 +215,8 @@ func (r *Repository) recoverLockout(ctx context.Context, w identitypostgres.Reco
 	if r.lockoutMutation == nil || f.Contributor != r.Descriptor() || !isLockoutOperation(f.Operation) {
 		return unknown()
 	}
-	raw, e := base64.RawURLEncoding.DecodeString(string(b.CommandID))
-	if e != nil || len(raw) != 16 {
+	raw, ok := recoveryCommandID(b.CommandID)
+	if !ok {
 		return unknown()
 	}
 	rows, e := w.Query(ctx, `SELECT record_id,command_operation,binding_digest,before_version::text,after_version::text FROM `+r.schema+`.lockout_transitions WHERE command_id=$1 AND tenant_id=$2`, raw, string(b.TenantID))
@@ -235,9 +235,34 @@ func (r *Repository) recoverLockout(ctx context.Context, w identitypostgres.Reco
 	if rows.Scan(&id, &op, &digest, &before, &after) != nil || rows.Next() || rows.Err() != nil {
 		return unknown()
 	}
-	expected := bindingDigest(b)
-	if id != b.RecordID || op != b.OperationID || before != strconv.FormatUint(l.BeforeVersion, 10) || after != strconv.FormatUint(l.AfterVersion, 10) || len(digest) != 32 || subtle.ConstantTimeCompare(digest, expected[:]) != 1 {
+	if !lockoutTransitionMatches(b, l, id, op, before, after, digest) {
 		return unknown()
 	}
 	return identitypostgres.RecoveryCommitted, nil
+}
+
+// lockoutTransitionMatches is the security refusal over one retained lockout
+// transition: it proves the original command only when the record, operation,
+// exact version step and binding digest all match.
+func lockoutTransitionMatches(b identity.CommandBinding, l identitypostgres.LifecyclePlan, id, op, before, after string, digest []byte) bool {
+	return id == b.RecordID && op == b.OperationID &&
+		before == strconv.FormatUint(l.BeforeVersion, 10) && after == strconv.FormatUint(l.AfterVersion, 10) &&
+		bindingDigestMatches(b, digest)
+}
+
+// recoveryCommandID decodes a command ID into the 16 raw bytes recovery rows
+// are keyed by, refusing anything else.
+func recoveryCommandID(id identity.CommandID) ([]byte, bool) {
+	raw, err := base64.RawURLEncoding.DecodeString(string(id))
+	if err != nil || len(raw) != 16 {
+		return nil, false
+	}
+	return raw, true
+}
+
+// bindingDigestMatches compares a stored digest with the binding's in constant
+// time, refusing a digest of any other length.
+func bindingDigestMatches(b identity.CommandBinding, stored []byte) bool {
+	expected := bindingDigest(b)
+	return len(stored) == len(expected) && subtle.ConstantTimeCompare(stored, expected[:]) == 1
 }
