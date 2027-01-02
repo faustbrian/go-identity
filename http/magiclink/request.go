@@ -86,6 +86,11 @@ func (failure) Error() string { return "identity.magiclink.http.denied" }
 func attempt(r *http.Request) *requestAttempt {
 	return r.Context().Value(attemptKey{}).(*requestAttempt)
 }
+
+// nativeRequestStep runs on the composed native request before it is
+// validated. It is a no-op outside tests.
+var nativeRequestStep = func(r magiclink.RequestRequest) magiclink.RequestRequest { return r }
+
 func bounded(s string, max int) bool {
 	if len(s) == 0 || len(s) > max {
 		return false
@@ -139,6 +144,9 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 	if c.Service == nil || c.Rate == nil || !c.Rate.Configured() || c.Now == nil || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || c.PolicyRevision == 0 {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	if !validActorID(c.ActorID) {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	u, err := url.Parse(c.CallbackURL)
 	if err != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || strings.Contains(c.CallbackURL, "#") || !bounded(c.CallbackURL, 2048) {
 		return nil, identityhttp.ErrInvalidInput
@@ -162,9 +170,6 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 	}
 	caller := func(tenant identity.TenantID, correlation string) authorization.DecisionContext {
 		return authorization.DecisionContext{CorrelationID: correlation, PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(c.ActorID)}, Action: "identity.magic-link.request", Resource: authorization.Resource{Type: "identity.request-admission", ID: "identity.magic-link.request"}}}
-	}
-	if caller("configuration", "").Validate() != nil {
-		return nil, identityhttp.ErrInvalidInput
 	}
 	deliveryLocale, err := newRequestDeliveryLocaleSelector(c.DeliveryLocale)
 	if err != nil {
@@ -288,6 +293,7 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 			s.facts = facts
 			s.request = magiclink.RequestRequest{TenantID: facts.TenantID(), CommandID: id, Email: email.AddressInput(rawEmail), Intent: selected, Callback: callback, IdempotencyKey: key, PreAuthID: preAuth, Cookie: cookie, Caller: caller(facts.TenantID(), string(correlation)), Origin: string(c.Origin), Network: facts.ClientIP().String(), Device: device.DeviceID()}
 			s.request.DeliveryLocales = locales
+			s.request = nativeRequestStep(s.request)
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}

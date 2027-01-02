@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-capability/v2"
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	magiclinkhttp "github.com/faustbrian/go-identity/http/magiclink"
 	"github.com/faustbrian/go-identity/i18n"
@@ -22,19 +23,24 @@ import (
 // before any handler exists.
 func TestRequestConfigurationRefusesUnsafeComposition(t *testing.T) {
 	for name, change := range map[string]func(*magiclinkhttp.RequestConfig){
-		"no service":        func(c *magiclinkhttp.RequestConfig) { c.Service = nil },
-		"no rate":           func(c *magiclinkhttp.RequestConfig) { c.Rate = nil },
-		"no clock":          func(c *magiclinkhttp.RequestConfig) { c.Now = nil },
-		"short duration":    func(c *magiclinkhttp.RequestConfig) { c.MaximumDuration = time.Microsecond },
-		"long duration":     func(c *magiclinkhttp.RequestConfig) { c.MaximumDuration = 31 * time.Second },
-		"no policy":         func(c *magiclinkhttp.RequestConfig) { c.PolicyRevision = 0 },
-		"plain callback":    func(c *magiclinkhttp.RequestConfig) { c.CallbackURL = "http://app.example/return" },
-		"callback fragment": func(c *magiclinkhttp.RequestConfig) { c.CallbackURL += "#x" },
-		"callback userinfo": func(c *magiclinkhttp.RequestConfig) { c.CallbackURL = "https://user@app.example/return" },
-		"callback space":    func(c *magiclinkhttp.RequestConfig) { c.CallbackURL = "https://app.example/re turn" },
-		"zero network":      func(c *magiclinkhttp.RequestConfig) { c.Network = identityhttp.NetworkConfig{} },
-		"zero device":       func(c *magiclinkhttp.RequestConfig) { c.Device = session.BrowserDeviceConfig{} },
-		"no actor":          func(c *magiclinkhttp.RequestConfig) { c.ActorID = "" },
+		"no service":          func(c *magiclinkhttp.RequestConfig) { c.Service = nil },
+		"no rate":             func(c *magiclinkhttp.RequestConfig) { c.Rate = nil },
+		"no clock":            func(c *magiclinkhttp.RequestConfig) { c.Now = nil },
+		"short duration":      func(c *magiclinkhttp.RequestConfig) { c.MaximumDuration = time.Microsecond },
+		"long duration":       func(c *magiclinkhttp.RequestConfig) { c.MaximumDuration = 31 * time.Second },
+		"no policy":           func(c *magiclinkhttp.RequestConfig) { c.PolicyRevision = 0 },
+		"plain callback":      func(c *magiclinkhttp.RequestConfig) { c.CallbackURL = "http://app.example/return" },
+		"callback fragment":   func(c *magiclinkhttp.RequestConfig) { c.CallbackURL += "#x" },
+		"callback userinfo":   func(c *magiclinkhttp.RequestConfig) { c.CallbackURL = "https://user@app.example/return" },
+		"callback space":      func(c *magiclinkhttp.RequestConfig) { c.CallbackURL = "https://app.example/re turn" },
+		"zero network":        func(c *magiclinkhttp.RequestConfig) { c.Network = identityhttp.NetworkConfig{} },
+		"zero device":         func(c *magiclinkhttp.RequestConfig) { c.Device = session.BrowserDeviceConfig{} },
+		"no actor":            func(c *magiclinkhttp.RequestConfig) { c.ActorID = "" },
+		"overlong actor":      func(c *magiclinkhttp.RequestConfig) { c.ActorID = identity.ActorID(strings.Repeat("a", 129)) },
+		"actor space":         func(c *magiclinkhttp.RequestConfig) { c.ActorID = "public ingress" },
+		"actor control":       func(c *magiclinkhttp.RequestConfig) { c.ActorID = "ingress\u0085" },
+		"actor non-ASCII":     func(c *magiclinkhttp.RequestConfig) { c.ActorID = "ingréss" },
+		"actor invalid UTF-8": func(c *magiclinkhttp.RequestConfig) { c.ActorID = "ingress\xff" },
 		"no delivery locale": func(c *magiclinkhttp.RequestConfig) {
 			c.DeliveryLocale = &magiclinkhttp.RequestDeliveryLocaleConfig{DefaultLocale: "en"}
 		},
@@ -64,22 +70,27 @@ func TestRequestConfigurationRefusesUnsafeComposition(t *testing.T) {
 // Every incomplete or unsafe consume configuration refuses construction.
 func TestConsumeConfigurationRefusesUnsafeComposition(t *testing.T) {
 	for name, change := range map[string]func(*magiclinkhttp.ConsumeConfig){
-		"no service":         func(c *magiclinkhttp.ConsumeConfig) { c.Service = nil },
-		"no clock":           func(c *magiclinkhttp.ConsumeConfig) { c.Now = nil },
-		"no policy":          func(c *magiclinkhttp.ConsumeConfig) { c.PolicyRevision = 0 },
-		"short duration":     func(c *magiclinkhttp.ConsumeConfig) { c.MaximumDuration = time.Microsecond },
-		"long duration":      func(c *magiclinkhttp.ConsumeConfig) { c.MaximumDuration = 31 * time.Second },
-		"no audience":        func(c *magiclinkhttp.ConsumeConfig) { c.Audience = "" },
-		"audience control":   func(c *magiclinkhttp.ConsumeConfig) { c.Audience = "identity\n" },
-		"plain callback":     func(c *magiclinkhttp.ConsumeConfig) { c.CallbackURL = "http://app.example/return" },
-		"opaque callback":    func(c *magiclinkhttp.ConsumeConfig) { c.CallbackURL = "https:app.example" },
-		"zero cookie":        func(c *magiclinkhttp.ConsumeConfig) { c.SessionCookie = session.CookiePolicy{} },
-		"flow cookie":        func(c *magiclinkhttp.ConsumeConfig) { c.SessionCookie = flowCookie(t) },
-		"zero network":       func(c *magiclinkhttp.ConsumeConfig) { c.Network = identityhttp.NetworkConfig{} },
-		"zero device":        func(c *magiclinkhttp.ConsumeConfig) { c.Device = session.BrowserDeviceConfig{} },
-		"no actor":           func(c *magiclinkhttp.ConsumeConfig) { c.ActorID = "" },
-		"bad proof limits":   func(c *magiclinkhttp.ConsumeConfig) { c.ProofLimits = capability.Limits{MaxTokenBytes: 1} },
-		"empty localization": func(c *magiclinkhttp.ConsumeConfig) { c.Localization = &magiclinkhttp.ConsumeLocalizationConfig{} },
+		"no service":          func(c *magiclinkhttp.ConsumeConfig) { c.Service = nil },
+		"no clock":            func(c *magiclinkhttp.ConsumeConfig) { c.Now = nil },
+		"no policy":           func(c *magiclinkhttp.ConsumeConfig) { c.PolicyRevision = 0 },
+		"short duration":      func(c *magiclinkhttp.ConsumeConfig) { c.MaximumDuration = time.Microsecond },
+		"long duration":       func(c *magiclinkhttp.ConsumeConfig) { c.MaximumDuration = 31 * time.Second },
+		"no audience":         func(c *magiclinkhttp.ConsumeConfig) { c.Audience = "" },
+		"audience control":    func(c *magiclinkhttp.ConsumeConfig) { c.Audience = "identity\n" },
+		"plain callback":      func(c *magiclinkhttp.ConsumeConfig) { c.CallbackURL = "http://app.example/return" },
+		"opaque callback":     func(c *magiclinkhttp.ConsumeConfig) { c.CallbackURL = "https:app.example" },
+		"zero cookie":         func(c *magiclinkhttp.ConsumeConfig) { c.SessionCookie = session.CookiePolicy{} },
+		"flow cookie":         func(c *magiclinkhttp.ConsumeConfig) { c.SessionCookie = flowCookie(t) },
+		"zero network":        func(c *magiclinkhttp.ConsumeConfig) { c.Network = identityhttp.NetworkConfig{} },
+		"zero device":         func(c *magiclinkhttp.ConsumeConfig) { c.Device = session.BrowserDeviceConfig{} },
+		"no actor":            func(c *magiclinkhttp.ConsumeConfig) { c.ActorID = "" },
+		"overlong actor":      func(c *magiclinkhttp.ConsumeConfig) { c.ActorID = identity.ActorID(strings.Repeat("a", 129)) },
+		"actor space":         func(c *magiclinkhttp.ConsumeConfig) { c.ActorID = "public ingress" },
+		"actor control":       func(c *magiclinkhttp.ConsumeConfig) { c.ActorID = "ingress\u0085" },
+		"actor non-ASCII":     func(c *magiclinkhttp.ConsumeConfig) { c.ActorID = "ingréss" },
+		"actor invalid UTF-8": func(c *magiclinkhttp.ConsumeConfig) { c.ActorID = "ingress\xff" },
+		"bad proof limits":    func(c *magiclinkhttp.ConsumeConfig) { c.ProofLimits = capability.Limits{MaxTokenBytes: 1} },
+		"empty localization":  func(c *magiclinkhttp.ConsumeConfig) { c.Localization = &magiclinkhttp.ConsumeLocalizationConfig{} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			c, _, _ := consumeFixture(t)
@@ -91,6 +102,22 @@ func TestConsumeConfigurationRefusesUnsafeComposition(t *testing.T) {
 				t.Fatal("unsafe consume configuration constructed a feature")
 			}
 		})
+	}
+}
+
+// The longest actor ID the native request and consume accept, 128 printable
+// ASCII bytes, constructs both handlers.
+func TestConfigurationAcceptsActorAtBound(t *testing.T) {
+	actor := identity.ActorID(strings.Repeat("a", 128))
+	rc, _ := fixture(t)
+	rc.ActorID = actor
+	if h, err := magiclinkhttp.NewRequestHandler(rc); h == nil || err != nil {
+		t.Fatalf("request handler at the actor bound: %v", err)
+	}
+	cc, _, _ := consumeFixture(t)
+	cc.ActorID = actor
+	if h, err := magiclinkhttp.NewConsumeHandler(cc); h == nil || err != nil {
+		t.Fatalf("consume handler at the actor bound: %v", err)
 	}
 }
 

@@ -159,20 +159,6 @@ func TestCoverageConsumeOversizedChallengeProofDeliversNothing(t *testing.T) {
 	assertConsumeRefused(t, w, work, http.StatusServiceUnavailable, "unavailable", "committed", consumeCounts{1, 1, 2})
 }
 
-// An actor ID the native request refuses fails every consume before the
-// source or owner runs.
-func TestCoverageConsumeOverlongActorRefusesBeforeOwner(t *testing.T) {
-	c, work, raw := consumeFixture(t)
-	c.ActorID = identity.ActorID(strings.Repeat("a", 129))
-	h, err := magiclinkhttp.NewConsumeHandler(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, consumeRequest(raw))
-	assertConsumeRefused(t, w, work, http.StatusBadRequest, "invalid_request", "none", consumeCounts{0, 0, 1})
-}
-
 // A trusted origin that is not canonical, or catalogs that do not compile,
 // refuse construction.
 func TestCoverageConsumeRefusesInvalidConfiguration(t *testing.T) {
@@ -225,4 +211,19 @@ func expiredRememberIssuance(t *testing.T, c magiclinkhttp.ConsumeConfig, r magi
 		t.Fatal(err)
 	}
 	return out
+}
+
+// A composed native consume the native bound refuses fails before the source
+// or owner runs. The constructor refuses such an actor, so only the seam
+// reaches it.
+func TestCoverageConsumeNativeRefusalStopsBeforeOwner(t *testing.T) {
+	magiclinkhttp.OverrideNativeConsumeActor(t, identity.ActorID(strings.Repeat("a", 129)))
+	c, work, raw := consumeFixture(t)
+	h, err := magiclinkhttp.NewConsumeHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, consumeRequest(raw))
+	assertConsumeRefused(t, w, work, http.StatusBadRequest, "invalid_request", "none", consumeCounts{0, 0, 1})
 }

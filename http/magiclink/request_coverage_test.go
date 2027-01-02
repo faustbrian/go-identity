@@ -103,20 +103,6 @@ func TestCoverageRequestExcludingEveryDeliveryLocaleRefuses(t *testing.T) {
 	assertRequestRefused(t, w, work, http.StatusBadRequest, "invalid_request", "none", requestCounts{0, 0, 0})
 }
 
-// An actor ID the native request refuses fails every request before the
-// owner runs.
-func TestCoverageRequestOverlongActorRefusesBeforeOwner(t *testing.T) {
-	c, work := fixture(t)
-	c.ActorID = identity.ActorID(strings.Repeat("a", 129))
-	h, err := magiclinkhttp.NewRequestHandler(c)
-	if err != nil {
-		t.Fatal(err)
-	}
-	w := httptest.NewRecorder()
-	h.ServeHTTP(w, request(body))
-	assertRequestRefused(t, w, work, http.StatusBadRequest, "invalid_request", "none", requestCounts{0, 0, 0})
-}
-
 // Localized error text falls back to the default locale on malformed language
 // ranges and to the plain envelope when no locale is acceptable or the
 // escaped message would exceed the response bound.
@@ -196,4 +182,18 @@ func TestCoverageHandlersRefuseMalformedMiddleware(t *testing.T) {
 	if h, err := magiclinkhttp.NewConsumeHandlerWithMiddleware(cc, malformed); h != nil || !errors.Is(err, identityhttp.ErrInvalidInput) || consuming.reads != 0 || consuming.calls != 0 {
 		t.Fatal("consume bound malformed middleware", err)
 	}
+}
+
+// A composed native request the native bound refuses fails before the owner
+// runs. The constructor refuses such an actor, so only the seam reaches it.
+func TestCoverageRequestNativeRefusalStopsBeforeOwner(t *testing.T) {
+	magiclinkhttp.OverrideNativeRequestActor(t, identity.ActorID(strings.Repeat("a", 129)))
+	c, work := fixture(t)
+	h, err := magiclinkhttp.NewRequestHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request(body))
+	assertRequestRefused(t, w, work, http.StatusBadRequest, "invalid_request", "none", requestCounts{0, 0, 0})
 }

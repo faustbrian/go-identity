@@ -121,6 +121,9 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 	if c.Service == nil || !c.Rate.Configured() || c.Now == nil || c.PolicyRevision == 0 || c.MaximumDuration < time.Millisecond || c.MaximumDuration > 30*time.Second || !bounded(c.Audience, 256) {
 		return nil, identityhttp.ErrInvalidInput
 	}
+	if !validActorID(c.ActorID) {
+		return nil, identityhttp.ErrInvalidInput
+	}
 	u, e := url.Parse(c.CallbackURL)
 	if e != nil || u == nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.Opaque != "" || strings.Contains(c.CallbackURL, "#") || !bounded(c.CallbackURL, 2048) {
 		return nil, identityhttp.ErrInvalidInput
@@ -147,9 +150,6 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 	}
 	caller := func(tenant identity.TenantID, flow identity.PreAuthTransactionID) authorization.DecisionContext {
 		return authorization.DecisionContext{PolicyRevision: c.PolicyRevision, Request: authorization.Request{Tenant: authorization.TenantID(tenant), Subject: authorization.Subject{Kind: authorization.SubjectServiceAccount, ID: authorization.SubjectID(c.ActorID)}, Action: "identity.magic-link.consume", Resource: authorization.Resource{Type: "identity.anonymous-flow", ID: authorization.ResourceID(flow)}}}
-	}
-	if caller("configuration", "configuration").Validate() != nil {
-		return nil, identityhttp.ErrInvalidInput
 	}
 	reject := func(w http.ResponseWriter, r *http.Request, e error) {
 		a := consumption(r)
@@ -280,6 +280,7 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 			consumption(r).proof = proof
 			s.request.Token = proof
 			s.token = ""
+			s.request = nativeConsumeStep(s.request)
 			if s.request.Validate() != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
@@ -435,6 +436,10 @@ type consumeDelivered struct {
 	spec         session.SessionSpec
 	meta         session.MagicLinkAuthenticationSpec
 }
+
+// nativeConsumeStep runs on the composed native consume before it is
+// validated. It is a no-op outside tests.
+var nativeConsumeStep = func(r magiclink.ConsumeRequest) magiclink.ConsumeRequest { return r }
 
 // deliveryMetadataStep runs on a session's magic-link metadata before its
 // bindings are read. It returns the metadata unchanged in production; tests
