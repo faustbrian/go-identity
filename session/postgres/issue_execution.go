@@ -264,7 +264,9 @@ func (e *IssueExecutor) allow(ctx context.Context, caller authorization.Decision
 		return readError(ctx, cause)
 	}
 	now := e.clock.Now()
-	if now.IsZero() || now.Year() < 1 || now.Year() > 9999 {
+	// Authorization receives the trusted time in UTC, so its UTC year is the
+	// one that must stay within 1 through 9999.
+	if utc := now.UTC(); now.IsZero() || utc.Year() < 1 || utc.Year() > 9999 {
 		return session.ErrIssuerUnavailable
 	}
 	caller.Request.Environment.Time = now.UTC()

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Session issuance refuses a trusted clock whose UTC year falls outside 1
+  through 9999, the time authorization receives. A clock such as
+  9999-12-31T23:00-05:00 previously reached authorization as year 10000.
+
 - `OriginalMFADeviceGrantAdmission` and `OriginalMFADeviceIssuanceAdmission`
   derive the device poll's and device issuance's owner expectations from a
   source session that completed password/MFA with TOTP, OTP or a security

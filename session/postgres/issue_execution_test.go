@@ -62,7 +62,9 @@ func (c issueTestClock) Now() time.Time {
 }
 
 func TestOwnedIssueExecutorRejectsInvalidPolicyClock(t *testing.T) {
-	for _, now := range []time.Time{{}, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)} {
+	// The last time is year 9999 only in its own zone and year 10000 in the
+	// UTC time authorization receives.
+	for _, now := range []time.Time{{}, time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC), time.Date(9999, 12, 31, 23, 0, 0, 0, time.FixedZone("west", -5*3600))} {
 		calls := 0
 		e := &IssueExecutor{clock: issueTestClock{now: now}, authorize: issueDecision(func(context.Context, authorization.DecisionContext) (authorization.Decision, error) {
 			calls++
