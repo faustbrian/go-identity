@@ -16,14 +16,16 @@ import (
 // passes on the network and origin guards' own refusals.
 func TestAuditExportOperationRefusesInvalidConfiguration(t *testing.T) {
 	for name, change := range map[string]func(*sessionhttp.AuditExportConfig){
-		"no-native":         func(c *sessionhttp.AuditExportConfig) { c.Native = nil },
-		"no-rate":           func(c *sessionhttp.AuditExportConfig) { c.Rate = nil },
-		"short-duration":    func(c *sessionhttp.AuditExportConfig) { c.MaximumDuration = time.Microsecond },
-		"long-duration":     func(c *sessionhttp.AuditExportConfig) { c.MaximumDuration = 31 * time.Second },
-		"host-less-cookie":  func(c *sessionhttp.AuditExportConfig) { c.OriginalCookieName = "identity_session" },
-		"impersonation":     func(c *sessionhttp.AuditExportConfig) { c.OriginalCookieName = "__Host-identity_impersonation" },
-		"invalid-network":   func(c *sessionhttp.AuditExportConfig) { c.Network.Limits.MaximumHeaderBytes = 0 },
-		"untrusted-origins": func(c *sessionhttp.AuditExportConfig) { c.TrustedOrigins = []identityhttp.Origin{"http://tenant.example"} },
+		"no-native":        func(c *sessionhttp.AuditExportConfig) { c.Native = nil },
+		"no-rate":          func(c *sessionhttp.AuditExportConfig) { c.Rate = nil },
+		"short-duration":   func(c *sessionhttp.AuditExportConfig) { c.MaximumDuration = time.Microsecond },
+		"long-duration":    func(c *sessionhttp.AuditExportConfig) { c.MaximumDuration = 31 * time.Second },
+		"host-less-cookie": func(c *sessionhttp.AuditExportConfig) { c.OriginalCookieName = "identity_session" },
+		"impersonation":    func(c *sessionhttp.AuditExportConfig) { c.OriginalCookieName = "__Host-identity_impersonation" },
+		"invalid-network":  func(c *sessionhttp.AuditExportConfig) { c.Network.Limits.MaximumHeaderBytes = 0 },
+		"untrusted-origins": func(c *sessionhttp.AuditExportConfig) {
+			c.TrustedOrigins = []identityhttp.Origin{"http://tenant.example"}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, c := auditExportFixture(t)
