@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- Composition refuses, with the new `CounterKeyMismatchError` naming both
+  owners and the operation, a selection in which two owners charge the same
+  counted MFA operation (`identity.mfa.enable`, `identity.mfa.otp-send`,
+  `identity.mfa.otp-verify`, `identity.mfa.totp-verify`,
+  `identity.mfa.recovery-use`) with different counter key material. Such a
+  graph used to compose and then refuse the second owner's charge at
+  runtime. This covers the social sign-in MFA completion and recovery
+  owners too. Owners of disjoint operations may still hold different keys.
+  A standalone `PasswordOTPLoginSendConfig` is outside the store
+  configuration, so composition cannot compare its keys.
+
 - The managed confidential OIDC issuer's delegated human-code exchange admits
   an access token from a password/TOTP session and stops once that
   session's factor is disabled. The Reference pins go-oauth-server/postgres

@@ -326,6 +326,9 @@ func (s *storeState) composeFeatureStores(c StoreConfiguration, d ReferenceDepen
 }
 
 func (s *storeState) composeSelectedFeatureStores(c StoreConfiguration, d ReferenceDependencies, profiles referenceWorkflowProfiles) error {
+	if err := requireConsistentCounterKeys(c); err != nil {
+		return err
+	}
 	if err := validateFirstPasswordSelection(c); err != nil {
 		return err
 	}
