@@ -1,0 +1,161 @@
+package emailhttp_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/faustbrian/go-capability/v2"
+	identity "github.com/faustbrian/go-identity"
+	email "github.com/faustbrian/go-identity/email"
+	identityhttp "github.com/faustbrian/go-identity/http"
+	emailhttp "github.com/faustbrian/go-identity/http/email"
+)
+
+func TestConfirmationConstructorRefusesDependencies(t *testing.T) {
+	for name, change := range map[string]func(*emailhttp.ConfirmationConfig){
+		"no service":    func(c *emailhttp.ConfirmationConfig) { c.Service = nil },
+		"no network":    func(c *emailhttp.ConfirmationConfig) { c.Network = identityhttp.NetworkConfig{} },
+		"no body limit": func(c *emailhttp.ConfirmationConfig) { c.Network.Limits.MaximumBodyBytes = 0 },
+	} {
+		c, _, _ := fixture(t)
+		change(&c)
+		if h, err := emailhttp.NewConfirmationHandler(c); err == nil || h != nil {
+			t.Errorf("%s: composed", name)
+		}
+	}
+}
+
+func TestConfirmationRefusesMalformedInputBeforeTheOwner(t *testing.T) {
+	for name, tc := range map[string]struct {
+		field, value string
+		zeroClock    bool
+		want         int
+	}{
+		"malformed command": {field: "commandID", value: "not an id", want: 400},
+		"plain callback":    {field: "callback", value: "http://tenant.example/finish", want: 400},
+		"malformed token":   {field: "token", value: strings.Repeat("x", 40), want: 400},
+		"stopped clock":     {zeroClock: true, want: 503},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, s, body := fixture(t)
+			if tc.zeroClock {
+				c.Now = func() time.Time { return time.Time{} }
+			}
+			if tc.field != "" {
+				fields := map[string]string{}
+				if err := json.Unmarshal([]byte(body), &fields); err != nil || fields == nil {
+					t.Fatal("fixture body", err)
+				}
+				fields[tc.field] = tc.value
+				wire, _ := json.Marshal(fields)
+				body = string(wire)
+			}
+			h, err := emailhttp.NewConfirmationHandler(c)
+			if err != nil {
+				t.Fatal(err)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, request(body))
+			if w.Code != tc.want || s.calls != 0 {
+				t.Fatalf("status %d (want %d), owner calls %d", w.Code, tc.want, s.calls)
+			}
+		})
+	}
+}
+
+func TestConfirmationRefusesAnUncommittedVerification(t *testing.T) {
+	c, s, body := fixture(t)
+	s.result = func(r email.VerificationConfirmRequest) (email.VerificationConfirmResult, error) {
+		return receipt(t, r, identity.CommitOutcomeNotCommitted, false, false), nil
+	}
+	h, err := emailhttp.NewConfirmationHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, request(body))
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "invalid_verification") {
+		t.Fatalf("an uncommitted verification was confirmed: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// challengeResult turns the committed sign-in into a pending TOTP challenge.
+func challengeResult(f *signinFixture, r email.VerificationSigninRequest) (email.VerificationSigninResult, error) {
+	out, err := f.signedIn(r)
+	challenge, _ := identity.NewCommandID()
+	signer, _ := capability.NewHMACSHA256Signer("challenge", []byte(strings.Repeat("c", 32)))
+	wire, _ := capability.Issue(context.Background(), capability.Payload{Version: 1, ID: "challenge-grant", Issuer: "https://tenant.example", Tenant: "tenant-a", Subject: "original-user", Audiences: []string{"identity"}, Resource: "identity.mfa", Operation: "identity.mfa.verify", IssuedAt: f.now, NotBefore: f.now, ExpiresAt: f.now.Add(time.Minute), MaxUses: 1}, signer, capability.DefaultLimits())
+	proof, _ := capability.ParseProof(wire, capability.DefaultLimits())
+	out.Issuance = identityIssueCommitted(out)
+	out.CSRFToken = sessionCSRFZero()
+	out.Challenge = &email.VerificationMFAChallenge{ID: challenge, Method: "totp", ExpiresAt: f.now.Add(time.Minute), Proof: proof}
+	return out, err
+}
+
+func TestVerificationSigninChallengeDeliveryRefusals(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mfa   bool
+		spend bool
+	}{
+		"challenge not selected": {mfa: false},
+		"challenge proof spent":  {mfa: true, spend: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newSigninFixture(t)
+			f.config.MFAContinuation = tc.mfa
+			f.service.result = func(r email.VerificationSigninRequest) (email.VerificationSigninResult, error) {
+				out, err := challengeResult(f, r)
+				if tc.spend {
+					_ = out.Challenge.Proof.Transfer(context.Background(), func(context.Context, []byte) error { return nil })
+				}
+				return out, err
+			}
+			w := f.serve(t, f.request(t))
+			if w.Code != http.StatusServiceUnavailable || strings.Contains(w.Body.String(), "challengeRequired") {
+				t.Fatalf("a refused challenge was delivered: %d %s", w.Code, w.Body.String())
+			}
+		})
+	}
+}
+
+// A clock that panics when delivery rechecks freshness withholds the
+// challenge credential rather than delivering it unchecked.
+func TestVerificationSigninChallengeFreshnessPanicWithholds(t *testing.T) {
+	calls := func(t *testing.T) int32 {
+		f := newSigninFixture(t)
+		f.config.MFAContinuation = true
+		var n atomic.Int32
+		now := f.now
+		f.config.Confirmation.Now = func() time.Time { n.Add(1); return now }
+		f.service.result = func(r email.VerificationSigninRequest) (email.VerificationSigninResult, error) {
+			return challengeResult(f, r)
+		}
+		if w := f.serve(t, f.request(t)); w.Code != http.StatusOK || w.Result().Header.Get("X-MFA-Token") == "" {
+			t.Fatalf("challenge baseline failed: %d %v", w.Code, w.Result().Header)
+		}
+		return n.Load()
+	}(t)
+	f := newSigninFixture(t)
+	f.config.MFAContinuation = true
+	var n atomic.Int32
+	now := f.now
+	f.config.Confirmation.Now = func() time.Time {
+		// Delivery rechecks freshness last: fail those readings only.
+		if n.Add(1) >= calls-1 {
+			panic("clock")
+		}
+		return now
+	}
+	f.service.result = func(r email.VerificationSigninRequest) (email.VerificationSigninResult, error) {
+		return challengeResult(f, r)
+	}
+	if w := f.serve(t, f.request(t)); w.Result().Header.Get("X-MFA-Token") != "" {
+		t.Fatalf("a challenge credential was delivered without its freshness check: %d", w.Code)
+	}
+}
