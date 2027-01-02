@@ -284,3 +284,59 @@ func TestPartialProfilesSkipUnmatchedEntriesButRefuseCoveredOnes(t *testing.T) {
 		t.Fatal("a partial run accepted a covered entry", err)
 	}
 }
+
+// A floored module that sent no profile fails an enforcing run instead of
+// passing unmeasured, while a report-only run and a -partial run, which
+// profiles only some modules by design, list it without failing.
+func TestEnforcedFloorRefusesAModuleWithoutAProfile(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	writeFile(t, filepath.Join(root, "sub", "go.mod"), "module example.com/root/sub\n")
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:6.3,7.3 1 1\n")
+	floors := filepath.Join(root, "floors")
+	writeFile(t, floors, ". = 90\nsub = 90\n")
+	var b strings.Builder
+	err := runWith(&b, root, floors, "", "", true, true, false, []string{profile})
+	if err == nil || err.Error() != "module sub has a floor but no profile" {
+		t.Fatal("an enforced floor passed a module without a profile", err)
+	}
+	if !strings.Contains(b.String(), "| sub | 0 | - | 90.0% | no profile |") {
+		t.Fatalf("the report does not list the unprofiled module:\n%s", b.String())
+	}
+	for name, run := range map[string]func(*strings.Builder) error{
+		"report-only": func(b *strings.Builder) error {
+			return runWith(b, root, floors, "", "", false, false, false, []string{profile})
+		},
+		"partial": func(b *strings.Builder) error {
+			return runWith(b, root, floors, "", "", true, true, true, []string{profile})
+		},
+	} {
+		var b strings.Builder
+		if err := run(&b); err != nil || !strings.Contains(b.String(), "| sub | 0 | - | 90.0% | no profile |") {
+			t.Fatal(name, "run failed or hid the unprofiled module", err, b.String())
+		}
+	}
+}
+
+// A floored module whose every profiled block is excluded did send a
+// profile: it reports its zero remaining statements as covered, not as a
+// missing profile.
+func TestEnforcedFloorCountsAFullyExcludedModuleAsProfiled(t *testing.T) {
+	root := t.TempDir()
+	writeFile(t, filepath.Join(root, "go.mod"), "module example.com/root\n")
+	writeFile(t, filepath.Join(root, "sub", "go.mod"), "module example.com/root/sub\n")
+	profile := filepath.Join(root, "unit.out")
+	writeFile(t, profile, "mode: set\nexample.com/root/a.go:1.1,2.1 3 1\nexample.com/root/sub/b.go:6.3,7.3 1 0\n")
+	exclusions := filepath.Join(root, ".coverage-exclusions")
+	writeFile(t, exclusions, anchorOf(t, root, "sub/b.go", 6, 7)+"  unreachable defensive check\n")
+	floors := filepath.Join(root, "floors")
+	writeFile(t, floors, ". = 90\nsub = 90\n")
+	var b strings.Builder
+	if err := runWith(&b, root, floors, exclusions, "", true, true, false, []string{profile}); err != nil {
+		t.Fatal("a fully excluded module failed as unprofiled", err, b.String())
+	}
+	if !strings.Contains(b.String(), "| sub | 0 | 100.0% | 90.0% | ok |") || strings.Contains(b.String(), "no profile") {
+		t.Fatalf("the fully excluded module is not reported as covered:\n%s", b.String())
+	}
+}

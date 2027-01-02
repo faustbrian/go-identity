@@ -111,6 +111,9 @@ func runWith(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce,
 			return err
 		}
 	}
+	// Record which modules sent a profile before exclusions drop blocks, so
+	// a module whose every block is excluded still counts as profiled.
+	profiled := profiledModules(blocks, modules)
 	// An exclusion error never blanks the report. An unreadable file applies
 	// no entry; a failing entry is left out while the others still apply, so
 	// the floors below count only the failing entries' blocks. The errors
@@ -141,7 +144,7 @@ func runWith(w io.Writer, root, floorsFile, exclusionsFile, out string, enforce,
 			return err
 		}
 	}
-	if err := report(w, modules, blocks, floors, out, enforce); err != nil {
+	if err := report(w, modules, blocks, profiled, floors, out, enforce, partial); err != nil {
 		return errors.Join(err, exclusionErr)
 	}
 	if !enforceExclusions {
@@ -270,7 +273,19 @@ func owner(file string, modules map[string]string) string {
 	return best
 }
 
-func report(w io.Writer, modules map[string]string, blocks map[string]block, floors map[string]float64, out string, enforce bool) error {
+// profiledModules returns the module paths owning at least one block.
+func profiledModules(blocks map[string]block, modules map[string]string) map[string]bool {
+	profiled := map[string]bool{}
+	for key := range blocks {
+		file, _, _ := strings.Cut(key, ":")
+		if module := owner(file, modules); module != "" {
+			profiled[module] = true
+		}
+	}
+	return profiled
+}
+
+func report(w io.Writer, modules map[string]string, blocks map[string]block, profiled map[string]bool, floors map[string]float64, out string, enforce, partial bool) error {
 	type total struct{ covered, statements int }
 	totals := map[string]*total{}
 	byModule := map[string][]string{}
@@ -290,6 +305,13 @@ func report(w io.Writer, modules map[string]string, blocks map[string]block, flo
 			t.covered += b.statements
 		}
 		byModule[module] = append(byModule[module], key)
+	}
+	// A profiled module whose every block was excluded has nothing left to
+	// measure: it reports its zero statements as fully covered.
+	for module := range profiled {
+		if totals[module] == nil {
+			totals[module] = &total{}
+		}
 	}
 	names := make([]string, 0, len(totals))
 	for module := range totals {
@@ -321,10 +343,33 @@ func report(w io.Writer, modules map[string]string, blocks map[string]block, flo
 			}
 		}
 	}
-	if enforce && below {
-		return errors.New("a module fell below its coverage floor")
+	// A floored module that sent no profile has no measured coverage; passing
+	// it would let a lost shard or a dropped module hide behind the others.
+	// A -partial run profiles only some modules by design and only reports it.
+	reported := map[string]bool{}
+	for _, module := range names {
+		reported[modules[module]] = true
 	}
-	return nil
+	var missing []string
+	for dir := range floors {
+		if !reported[dir] {
+			missing = append(missing, dir)
+		}
+	}
+	sort.Strings(missing)
+	for _, dir := range missing {
+		fmt.Fprintf(w, "| %s | 0 | - | %.1f%% | no profile |\n", dir, floors[dir])
+	}
+	var errs []error
+	if enforce && !partial {
+		for _, dir := range missing {
+			errs = append(errs, fmt.Errorf("module %s has a floor but no profile", dir))
+		}
+	}
+	if enforce && below {
+		errs = append(errs, errors.New("a module fell below its coverage floor"))
+	}
+	return errors.Join(errs...)
 }
 
 func writeProfile(out, dir string, keys []string, blocks map[string]block) error {
@@ -415,11 +460,8 @@ func readExclusions(root, name string) ([]exclusion, error) {
 // nothing. With partial, an entry matching no block is skipped, not stale.
 func exclude(blocks map[string]block, modules map[string]string, entries []exclusion, partial bool) (int, []string, int, error) {
 	profiled := map[string]bool{}
-	for key := range blocks {
-		file, _, _ := strings.Cut(key, ":")
-		if module := owner(file, modules); module != "" {
-			profiled[modules[module]] = true
-		}
+	for module := range profiledModules(blocks, modules) {
+		profiled[modules[module]] = true
 	}
 	keys := make([]string, 0, len(blocks))
 	for key := range blocks {
