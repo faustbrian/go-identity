@@ -56,14 +56,23 @@ func (a SSODiscoveryAdmission) Admit(ctx context.Context, tenant identity.Tenant
 	if err != nil {
 		return SSODiscoveryPermit{}, err
 	}
-	if result.Audit.Outcome() != audit.AppendCommitted {
-		return SSODiscoveryPermit{}, ErrInvalidAuthenticationAdmission
+	permit, err = ssoDiscoveryPermit(a.evaluator, result, scope, subject)
+	if err == nil {
+		err = permit.Check(ctx)
 	}
-	permit = SSODiscoveryPermit{evaluator: a.evaluator, result: result, scope: scope, subject: subject}
-	if err := permit.Check(ctx); err != nil {
+	if err != nil {
 		return SSODiscoveryPermit{}, err
 	}
 	return permit, nil
+}
+
+// ssoDiscoveryPermit builds a permit only from a decision whose audit
+// committed; it performs no IO.
+func ssoDiscoveryPermit(e Evaluator, result EvaluateResult, scope Context, subject Subject) (SSODiscoveryPermit, error) {
+	if result.Audit.Outcome() != audit.AppendCommitted {
+		return SSODiscoveryPermit{}, ErrInvalidAuthenticationAdmission
+	}
+	return SSODiscoveryPermit{evaluator: e, result: result, scope: scope, subject: subject}, nil
 }
 
 // SSODiscoveryPermit holds one invocation's original anonymous risk decision.

@@ -95,24 +95,37 @@ func (r RiskEvidenceRef) Reveal() string { return r.value }
 // It grants no cryptographic, durable or recovery authority; the native adapter
 // must pass the original record through NewEvidenceExecution and later reserve.
 func ParseRiskEvidenceRef(value string) (RiskEvidenceRef, error) {
+	if _, _, _, err := evidenceRefParts("re1", value); err != nil {
+		return RiskEvidenceRef{}, err
+	}
+	return RiskEvidenceRef{value: value}, nil
+}
+
+// evidenceRefParts parses canonical prefix.version.nonce.signature syntax:
+// a canonical nonzero 32-bit version and two strict base64url 32-byte parts.
+// It returns the version, the nonce text and the decoded signature, and
+// checks syntax only, not authenticity.
+func evidenceRefParts(prefix, value string) (uint64, string, []byte, error) {
 	if len(value) < 93 || len(value) > 103 {
-		return RiskEvidenceRef{}, ErrInvalidEvidenceExecution
+		return 0, "", nil, ErrInvalidEvidenceExecution
 	}
 	parts := strings.Split(value, ".")
-	if len(parts) != 4 || parts[0] != "re1" || len(parts[2]) != 43 || len(parts[3]) != 43 {
-		return RiskEvidenceRef{}, ErrInvalidEvidenceExecution
+	if len(parts) != 4 || parts[0] != prefix || len(parts[2]) != 43 || len(parts[3]) != 43 {
+		return 0, "", nil, ErrInvalidEvidenceExecution
 	}
 	version, err := strconv.ParseUint(parts[1], 10, 32)
 	if err != nil || version == 0 || parts[1] != strconv.FormatUint(version, 10) {
-		return RiskEvidenceRef{}, ErrInvalidEvidenceExecution
+		return 0, "", nil, ErrInvalidEvidenceExecution
 	}
+	var signature []byte
 	for _, part := range parts[2:] {
 		decoded, err := base64.RawURLEncoding.Strict().DecodeString(part)
 		if err != nil || len(decoded) != 32 {
-			return RiskEvidenceRef{}, ErrInvalidEvidenceExecution
+			return 0, "", nil, ErrInvalidEvidenceExecution
 		}
+		signature = decoded
 	}
-	return RiskEvidenceRef{value: value}, nil
+	return version, parts[2], signature, nil
 }
 func (RiskEvidenceRef) Format(s fmt.State, _ rune) {
 	_, _ = io.WriteString(s, "risk.RiskEvidenceRef(redacted)")
@@ -751,7 +764,8 @@ func validEvidenceRecord(i EvidenceIntent, r EvidenceRecord) bool {
 	if !databaseEvidenceTime(r.IssuedAt) || !databaseEvidenceTime(r.ExpiresAt) || !r.ExpiresAt.After(r.IssuedAt) || r.ExpiresAt.Sub(r.IssuedAt) > evidenceRecordCeiling || r.ProofDigest == ([32]byte{}) {
 		return false
 	}
-	if _, err := ParseRiskEvidenceRef(r.Reference.value); err != nil {
+	version, nonce, sig, err := evidenceRefParts("re1", r.Reference.value)
+	if err != nil {
 		return false
 	}
 	var k EvidenceKey
@@ -764,19 +778,10 @@ func validEvidenceRecord(i EvidenceIntent, r EvidenceRecord) bool {
 	if k.version == 0 || r.IntentDigest != intentDigest(i, k) {
 		return false
 	}
-	parts := strings.Split(r.Reference.value, ".")
-	if len(parts) != 4 || parts[0] != "re1" || parts[1] != strconv.FormatUint(uint64(k.version), 10) || len(parts[2]) != 43 || len(parts[3]) != 43 {
+	if version != uint64(k.version) {
 		return false
 	}
-	nonce, err := base64.RawURLEncoding.Strict().DecodeString(parts[2])
-	if err != nil || len(nonce) != 32 {
-		return false
-	}
-	sig, err := base64.RawURLEncoding.Strict().DecodeString(parts[3])
-	if err != nil || len(sig) != 32 {
-		return false
-	}
-	want := evidenceSignature(k, r, parts[2])
+	want := evidenceSignature(k, r, nonce)
 	if !hmac.Equal(sig, want[:]) {
 		return false
 	}

@@ -307,22 +307,8 @@ func (r CaptchaEvidenceRef) Reveal() string { return r.value }
 
 // ParseCaptchaEvidenceRef bounds canonical ce1 syntax only, not authenticity.
 func ParseCaptchaEvidenceRef(value string) (CaptchaEvidenceRef, error) {
-	if len(value) < 93 || len(value) > 103 {
-		return CaptchaEvidenceRef{}, ErrInvalidEvidenceExecution
-	}
-	parts := strings.Split(value, ".")
-	if len(parts) != 4 || parts[0] != "ce1" || len(parts[2]) != 43 || len(parts[3]) != 43 {
-		return CaptchaEvidenceRef{}, ErrInvalidEvidenceExecution
-	}
-	v, err := strconv.ParseUint(parts[1], 10, 32)
-	if err != nil || v == 0 || parts[1] != strconv.FormatUint(v, 10) {
-		return CaptchaEvidenceRef{}, ErrInvalidEvidenceExecution
-	}
-	for _, part := range parts[2:] {
-		decoded, err := base64.RawURLEncoding.Strict().DecodeString(part)
-		if err != nil || len(decoded) != 32 {
-			return CaptchaEvidenceRef{}, ErrInvalidEvidenceExecution
-		}
+	if _, _, _, err := evidenceRefParts("ce1", value); err != nil {
+		return CaptchaEvidenceRef{}, err
 	}
 	return CaptchaEvidenceRef{value: value}, nil
 }
@@ -408,22 +394,18 @@ func validCaptchaRecord(i CaptchaEvidenceIntent, r CaptchaEvidenceRecord) bool {
 	if c.Capabilities.Hostname && (!captchaHostname(r.Hostname) || !slices.Contains(c.Hostnames, r.Hostname)) || !c.Capabilities.Hostname && r.Hostname != "" {
 		return false
 	}
-	if _, err := ParseCaptchaEvidenceRef(r.Reference.value); err != nil {
+	version, nonce, sig, err := evidenceRefParts("ce1", r.Reference.value)
+	if err != nil {
 		return false
 	}
 	for _, key := range i.state.owner.config.Keys {
 		if key.version != r.KeyVersion || r.IntentDigest != captchaIntentDigest(i, key) {
 			continue
 		}
-		parts := strings.Split(r.Reference.value, ".")
-		if parts[1] != strconv.FormatUint(uint64(key.version), 10) {
+		if version != uint64(key.version) {
 			return false
 		}
-		sig, err := base64.RawURLEncoding.Strict().DecodeString(parts[3])
-		if err != nil {
-			return false
-		}
-		want := captchaSignature(key, r, parts[2])
+		want := captchaSignature(key, r, nonce)
 		lookup := evidenceMAC(key.digest, "identity-captcha-lookup-v1", []string{i.state.request.Flow.state.input.Tenant, r.Reference.value})
 		return hmac.Equal(sig, want[:]) && hmac.Equal(r.EvidenceDigest[:], lookup[:])
 	}

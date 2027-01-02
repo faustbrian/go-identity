@@ -80,8 +80,9 @@ func TestCaptchaNativeIntentDigestIsKeyBound(t *testing.T) {
 
 // Recover refuses a nil, finished or foreign request and an unusable clock,
 // conserves unknown when resolution fails, and refuses a committed record off
-// the database microsecond, for an unconfigured hostname or whose reference
-// names another key version.
+// the database microsecond, for an unconfigured hostname, whose reference
+// names another key version or does not parse, or whose signature does not
+// authenticate.
 func TestCaptchaEvidenceRecoverRefusals(t *testing.T) {
 	issuer, intent, _, record := committedCaptcha(t)
 	_, foreign, _, _ := committedCaptcha(t)
@@ -132,6 +133,8 @@ func TestCaptchaEvidenceRecoverRefusals(t *testing.T) {
 		"issued off microsecond": func(r *CaptchaEvidenceRecord) { r.IssuedAt = r.IssuedAt.Add(time.Nanosecond) },
 		"unconfigured hostname":  func(r *CaptchaEvidenceRecord) { r.Hostname = "other.example" },
 		"reference key version":  func(r *CaptchaEvidenceRecord) { r.Reference.value = "ce1.2." + r.Reference.value[len("ce1.1."):] },
+		"malformed reference":    func(r *CaptchaEvidenceRecord) { r.Reference.value = "re1." + r.Reference.value[len("ce1."):] },
+		"forged signature":       func(r *CaptchaEvidenceRecord) { r.Reference.value = flipSignature(r.Reference.value) },
 	} {
 		forged := record
 		forge(&forged)

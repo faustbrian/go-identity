@@ -1,6 +1,7 @@
 package risk
 
 import (
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -79,6 +80,27 @@ func TestPasskeyCaptchaBridgeValidationRefusesRPAndExpiry(t *testing.T) {
 // committed: the bridge refuses it before reading the command's digest.
 func TestPasskeyCaptchaBridgeRefusesAnUnencodableAssertion(t *testing.T) {
 	f := passkeyCaptchaBridgeFixtureWithCeremonyAt(t, time.Date(9999, 12, 31, 23, 58, 0, 0, time.UTC))
+	// Every step before the marshal passes for this fixture, so the refusal
+	// can only come from encoding the mutation.
+	m, err := f.assertion.Mutation()
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := f.use.Prepared()
+	issue, err := (CaptchaEvidenceIssuer{state: f.custody.state}).RestoreCaptchaIssue(u.Original)
+	if err != nil || u.Original.Binding.Replay.Flow != f.flow.state.input {
+		t.Fatal("fixture: the original CAPTCHA custody did not restore", err)
+	}
+	if _, err := issue.state.key.RestoreCaptchaUse(u); err != nil {
+		t.Fatal("fixture: the CAPTCHA use did not restore", err)
+	}
+	spec, err := passkeyCaptchaBaseCommand(f.command)
+	if err != nil || !passkeyCaptchaVerifiedScope(m, spec.Binding) {
+		t.Fatal("fixture: the command or verified scope was refused", err)
+	}
+	if _, err := json.Marshal(m); err == nil {
+		t.Fatal("fixture: the mutation encoded")
+	}
 	bridge, err := f.custody.BindPasskeySigninCaptcha(f.use, f.flow, f.command, f.assertion)
 	if bridge.state != nil || !errors.Is(err, ErrInvalidEvidenceExecution) {
 		t.Fatal("an assertion whose mutation cannot encode was bound", err)

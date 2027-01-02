@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/faustbrian/go-audit"
@@ -359,4 +360,53 @@ func TestObservedCaptchaUnbuildableRejectionIsACommandOnlyLoss(t *testing.T) {
 	if !errors.Is(err, ErrCaptchaAuditUnavailable) || unbuilt != (CaptchaEvidenceResult{Outcome: EvidenceDenied}) || loss == nil || loss.Record().ID() != "" || loss.CommandID() != identity.CommandID(command) {
 		t.Fatal("an unbuildable rejection event was not a command-only audit loss", err)
 	}
+}
+
+// A rejection whose audit deadline passes after its record is built and
+// before it is submitted is a loss naming that record: redaction refuses the
+// expired delivery. The bubble's fake time makes the expiry exact. Not
+// parallel: it replaces the package's submit step.
+func TestObservedCaptchaAuditDeadlineBeforeSubmitIsALoss(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		original := captchaAuditSubmitStep
+		t.Cleanup(func() { captchaAuditSubmitStep = original })
+		captchaAuditSubmitStep = func() { time.Sleep(10 * time.Millisecond) }
+		now := testContext().Now
+		config := captchaIssuerConfig(t, &now, captchaExecutor{resolve: func(_ context.Context, i CaptchaEvidenceIntent) (CaptchaEvidenceExecution, error) {
+			return NewCaptchaEvidenceExecution(i, EvidenceMissing, CaptchaEvidenceRecord{})
+		}})
+		verify := config.Verify
+		config.Verify = func(ctx context.Context, r CaptchaVerificationRequest) (CaptchaObservation, error) {
+			f, err := verify(ctx, r)
+			f.Outcome, f.ExpiresAt = CaptchaRejected, time.Time{}
+			return f, err
+		}
+		issuer, err := NewCaptchaEvidenceIssuer(config)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sink := &captchaAuditSink{}
+		var loss *CaptchaAuditError
+		o, err := NewObservedCaptchaEvidenceIssuer(issuer, CaptchaObservationConfig{Delivery: audit.RecorderConfig{Sink: sink, Mode: audit.DeliveryFailClosed}, AuditTimeout: 5 * time.Millisecond, OnLoss: func(_ context.Context, f *CaptchaAuditError) error {
+			loss = f
+			return nil
+		}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		flow, err := NewFlowContext(commandFlowInput())
+		if err != nil {
+			t.Fatal(err)
+		}
+		command := "AQEBAQEBAQEBAQEBAQEBAQ"
+		intent, err := issuer.Prepare(CaptchaEvidenceRequest{CommandID: command, Flow: flow}, []byte("synthetic-token"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := o.Issue(context.Background(), intent, []byte("synthetic-token"), CaptchaAuditAttribution{Actor: audit.ActorInput{Kind: audit.ActorAnonymous}, CorrelationID: identity.CommandID(command), PolicyID: command, PolicyVersion: 3})
+		var failure *CaptchaAuditError
+		if !errors.As(err, &failure) || failure != loss || loss.Record().ID() == "" || result != (CaptchaEvidenceResult{Outcome: EvidenceDenied}) || len(sink.records) != 0 {
+			t.Fatal("an audit submitted past its deadline was not a loss naming its record", err)
+		}
+	})
 }

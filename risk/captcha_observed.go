@@ -203,6 +203,7 @@ func (o *ObservedCaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvid
 		}
 		primary := &decisionPrimaryOutcome{}
 		terminal = context.WithValue(terminal, decisionPrimaryOutcomeKey{}, primary)
+		captchaAuditSubmitStep()
 		delivered, err := o.recorder.Submit(terminal, record)
 		if err != nil || terminal.Err() != nil || delivered.Disposition != audit.DeliveryPersisted && delivered.Disposition != audit.DeliveryBuffered {
 			outcome := audit.AppendOutcomeOf(err)
@@ -217,6 +218,11 @@ func (o *ObservedCaptchaEvidenceIssuer) Issue(ctx context.Context, i CaptchaEvid
 		return nil
 	})
 }
+
+// captchaAuditSubmitStep runs just after a rejection's audit record is built
+// and before it is submitted. It does nothing in production; tests replace it
+// to let the audit deadline pass inside that window.
+var captchaAuditSubmitStep = func() {}
 
 func (o *ObservedCaptchaEvidenceIssuer) auditLoss(ctx context.Context, failure *CaptchaAuditError) error {
 	//glippy:ignore context/no-background -- audit-loss reporting must survive caller cancellation under its own bound.

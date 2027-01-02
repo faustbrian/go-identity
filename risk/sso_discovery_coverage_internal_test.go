@@ -99,3 +99,27 @@ func TestSSODiscoveryAdmitRefusesWithoutEntropy(t *testing.T) {
 		t.Fatal("admission proceeded without entropy", err)
 	}
 }
+
+// A permit is built only from a decision whose audit committed: the same
+// committed decision with its audit delivery removed builds none.
+func TestSSODiscoveryPermitRequiresACommittedAudit(t *testing.T) {
+	tenant, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := ssoDiscoveryOwner(t, nil)
+	admitted, err := owner.Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := ssoDiscoveryPermit(owner.evaluator, admitted.result, admitted.scope, admitted.subject)
+	if err != nil || rebuilt.evaluator.state != owner.evaluator.state || rebuilt.scope != admitted.scope {
+		t.Fatal("fixture: the committed decision built no permit", err)
+	}
+	unaudited := admitted.result
+	unaudited.Audit = DecisionDelivery{}
+	permit, err := ssoDiscoveryPermit(owner.evaluator, unaudited, admitted.scope, admitted.subject)
+	if permit.evaluator.state != nil || !errors.Is(err, ErrInvalidAuthenticationAdmission) {
+		t.Fatal("a decision without a committed audit built a permit", err)
+	}
+}

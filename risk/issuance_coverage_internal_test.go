@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -167,8 +168,9 @@ func TestEvidenceEvaluateAndRecoverRefuseContextAndRequest(t *testing.T) {
 
 // Recover conserves unknown when resolution fails, and refuses an execution
 // built for another intent or carrying a record with a forged lookup digest,
-// an issue time off the database microsecond, or a reference naming another
-// key version than the record.
+// an issue time off the database microsecond, a reference naming another key
+// version than the record, a reference that does not parse, or a signature
+// that does not authenticate.
 func TestEvidenceRecoverConservesUnknownAndRefusesForeignExecution(t *testing.T) {
 	now := testContext().Now
 	var answer func(EvidenceIntent) (EvidenceExecution, error)
@@ -203,6 +205,8 @@ func TestEvidenceRecoverConservesUnknownAndRefusesForeignExecution(t *testing.T)
 		"lookup digest":          func(r *EvidenceRecord) { r.EvidenceDigest[0] ^= 1 },
 		"issued off microsecond": func(r *EvidenceRecord) { r.IssuedAt = r.IssuedAt.Add(time.Nanosecond) },
 		"reference key version":  func(r *EvidenceRecord) { r.Reference.value = "re1.2." + r.Reference.value[len("re1.1."):] },
+		"malformed reference":    func(r *EvidenceRecord) { r.Reference.value = "ce1." + r.Reference.value[len("re1."):] },
+		"forged signature":       func(r *EvidenceRecord) { r.Reference.value = flipSignature(r.Reference.value) },
 	} {
 		forged := record
 		forge(&forged)
@@ -529,4 +533,16 @@ func TestEvidenceEvaluateRefusesADeadlineReachedWhileReadingTheClock(t *testing.
 			t.Fatal("a deadline reached while reading the clock was not returned", got.Outcome, err)
 		}
 	})
+}
+
+// flipSignature changes the first character of a reference's signature part,
+// keeping it canonical base64url so only authenticity fails.
+func flipSignature(value string) string {
+	parts := strings.Split(value, ".")
+	c := byte('A')
+	if parts[3][0] == 'A' {
+		c = 'B'
+	}
+	parts[3] = string(c) + parts[3][1:]
+	return strings.Join(parts, ".")
 }
