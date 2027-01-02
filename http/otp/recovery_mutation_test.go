@@ -55,6 +55,9 @@ func TestSigninRecoveryRefusesEachTransportExtraAlone(t *testing.T) {
 		c, owner, body, _ := recoveryFixture(t)
 		r := recoveryRequest(body)
 		edit(r)
+		// The envelope refuses a RequestURI that disagrees with the URL, so
+		// keep them equal to reach the route's own check.
+		r.RequestURI = r.URL.RequestURI()
 		status, out, header := serveRecovery(t, c, r)
 		if status != http.StatusBadRequest || out.Error != "invalid_request" || out.CommitOutcome != "none" || header.Get("Allow") != "" || header.Get("Retry-After") != "" || owner.calls != 0 {
 			t.Fatal("a recovery transport extra was admitted", name, status, out, header)
