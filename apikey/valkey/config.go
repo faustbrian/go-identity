@@ -346,7 +346,7 @@ func (c *Cache) now() (now time.Time) {
 		}
 	}()
 	now = c.state.projection.Clock.Now()
-	if now.Year() < 1 || now.Year() > 9999 {
+	if now.UTC().Year() < 1 || now.UTC().Year() > 9999 {
 		return time.Time{}
 	}
 	return now

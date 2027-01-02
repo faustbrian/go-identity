@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - Add `Config.RetainedConfiguration`, an optional retained modern revision
   of the projected configuration. Requests at its exact ID and revision pass
   straight through to the native verifier, which owns the retained lease and
