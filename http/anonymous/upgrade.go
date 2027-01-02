@@ -164,8 +164,8 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
@@ -178,12 +178,12 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			if facts.Scheme() != "https" {
 				return s, identityhttp.ErrInvalidInput
 			}
-			guestBearer, present, err := decoder.CookieBearer(r, guest.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			guestBearer, err := decoder.RequiredCookieBearer(r, guest.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			targetBearer, present, err := decoder.CookieBearer(r, target.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			targetBearer, err := decoder.RequiredCookieBearer(r, target.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			guestToken, err := session.ParseToken(guestBearer.Token())
@@ -215,8 +215,8 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			if count != 1 || err != nil {
 				return s, failure{status: 403, code: "origin_or_csrf_denied"}
 			}
-			device, present, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.device, err = devices.Resolve(r.Context(), c.Now(), facts.TenantID(), string(c.Origin), device.Token())

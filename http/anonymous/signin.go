@@ -181,8 +181,8 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 			if req.URL.RawQuery != "" || req.URL.ForceQuery || len(req.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			key, present, err := decoder.IdempotencyKey(req, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(req)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			facts, err := network.Resolve(req)
@@ -203,15 +203,15 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 					return s, identityhttp.ErrInvalidInput
 				}
 			}
-			bearer, present, err := decoder.CookieBearer(req, flow.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(req, flow.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, err = session.ParseToken(bearer.Token()); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			device, present, err := decoder.CookieBearer(req, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			device, err := decoder.RequiredCookieBearer(req, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.device, err = devices.Resolve(req.Context(), c.Now(), facts.TenantID(), string(c.Origin), device.Token())

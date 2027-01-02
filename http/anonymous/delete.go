@@ -157,8 +157,8 @@ func NewDeletionHandler(c DeletionConfig) (http.Handler, error) {
 			if req.URL.RawQuery != "" || req.URL.ForceQuery || len(req.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			key, present, err := decoder.IdempotencyKey(req, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(req)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, _, err = decoder.Bearer(req, identityhttp.HeaderForbidden); err != nil {
@@ -171,8 +171,8 @@ func NewDeletionHandler(c DeletionConfig) (http.Handler, error) {
 			if facts.Scheme() != "https" {
 				return s, identityhttp.ErrInvalidInput
 			}
-			bearer, present, err := decoder.CookieBearer(req, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(req, cookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			token, err := session.ParseToken(bearer.Token())
@@ -187,8 +187,8 @@ func NewDeletionHandler(c DeletionConfig) (http.Handler, error) {
 			if err != nil {
 				return s, failure{status: 403, code: "origin_or_csrf_denied"}
 			}
-			device, present, err := decoder.CookieBearer(req, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			device, err := decoder.RequiredCookieBearer(req, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.device, err = devices.Resolve(req.Context(), c.Now(), facts.TenantID(), string(c.Origin), device.Token())
