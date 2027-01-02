@@ -64,15 +64,18 @@ func TestSessionDeliveryRefusesUnprovenIssuance(t *testing.T) {
 		t.Fatal(err)
 	}
 	csrf := func() session.CSRFToken { token, _ := session.NewCSRFToken(); return token }
-	if cookie, token, err := sessionDelivery(policy, liveGuestIssue(t, policy, now), csrf(), now); err != nil || cookie == "" || token == "" {
+	spec := func(issue session.IssueResult) session.SessionSpec { s, _ := issue.Session.Bindings(); return s }
+	live := liveGuestIssue(t, policy, now)
+	if cookie, token, err := sessionDelivery(policy, live, spec(live), csrf(), now); err != nil || cookie == "" || token == "" {
 		t.Fatal("a live guest issuance was not delivered", err)
 	}
 	for name, deliver := range map[string]func() (string, string, error){
 		"zero session": func() (string, string, error) {
-			return sessionDelivery(policy, session.IssueResult{CommitOutcome: identity.CommitOutcomeCommitted}, csrf(), now)
+			return sessionDelivery(policy, session.IssueResult{CommitOutcome: identity.CommitOutcomeCommitted}, session.SessionSpec{}, csrf(), now)
 		},
 		"zero policy": func() (string, string, error) {
-			return sessionDelivery(session.CookiePolicy{}, liveGuestIssue(t, policy, now), csrf(), now)
+			issue := liveGuestIssue(t, policy, now)
+			return sessionDelivery(session.CookiePolicy{}, issue, spec(issue), csrf(), now)
 		},
 	} {
 		if cookie, token, err := deliver(); !errors.Is(err, identityhttp.ErrUnavailable) || cookie != "" || token != "" {

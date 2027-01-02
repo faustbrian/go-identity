@@ -395,7 +395,7 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			cookie, synchronizer, e := sessionDelivery(c.TargetCookie, result.Session, result.CSRFToken, c.Now())
+			cookie, synchronizer, e := sessionDelivery(c.TargetCookie, result.Session, issued, result.CSRFToken, c.Now())
 			if e != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return

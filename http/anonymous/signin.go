@@ -226,6 +226,7 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 				return s, failure{status: 403, code: "denied"}
 			}
 			body, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, req)
+			signinDecodedBodyStep(body)
 			if captcha != nil {
 				defer clear(body["captchaToken"])
 			}
@@ -358,7 +359,7 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 				writeResponse(writer, 200, out)
 				return
 			}
-			cookie, csrf, err := signinDelivery(c, s.request, result, c.Now())
+			cookie, csrf, err := signinDelivery(c, s.request, result, out.Recovery.CommandID, c.Now())
 			if err != nil || req.Context().Err() != nil {
 				reject(writer, req, identityhttp.ErrUnavailable)
 				return
@@ -381,20 +382,25 @@ func newSigninHandler(c SigninConfig, captcha anonymous.CaptchaSigninIssuer) (ht
 	return &browserPipeline{pipeline: pipeline}, nil
 }
 
-func signinDelivery(c SigninConfig, r anonymous.SigninRequest, out anonymous.SigninResult, now time.Time) (string, string, error) {
+// signinDelivery delivers a fresh guest session. command is the recovery
+// command Handle already projected from parsed recovery bindings, which it
+// requires before delivery, so it is not read again here.
+func signinDelivery(c SigninConfig, r anonymous.SigninRequest, out anonymous.SigninResult, command identity.CommandID, now time.Time) (string, string, error) {
 	s, err := out.Session.Session.Bindings()
-	q, _, scopeErr := out.Recovery.Bindings()
-	if err != nil || scopeErr != nil || out.Session.CommandID != q.CommandID || out.Session.Replayed || out.Session.CommitOutcome != identity.CommitOutcomeCommitted || s.TenantID != r.TenantID || s.Audience != c.Audience || s.Remember != r.Remember || s.Authentication.Kind != session.AuthenticationAnonymous {
+	if err != nil {
 		return "", "", identityhttp.ErrUnavailable
 	}
-	return sessionDelivery(c.SessionCookie, out.Session, out.CSRFToken, now)
+	if out.Session.CommandID != command || out.Session.Replayed || out.Session.CommitOutcome != identity.CommitOutcomeCommitted || s.TenantID != r.TenantID || s.Audience != c.Audience || s.Remember != r.Remember || s.Authentication.Kind != session.AuthenticationAnonymous {
+		return "", "", identityhttp.ErrUnavailable
+	}
+	return sessionDelivery(c.SessionCookie, out.Session, s, out.CSRFToken, now)
 }
 
-func sessionDelivery(cookie session.CookiePolicy, out session.IssueResult, token session.CSRFToken, now time.Time) (string, string, error) {
-	s, err := out.Session.Bindings()
-	if err != nil || out.Replayed || out.CommitOutcome != identity.CommitOutcomeCommitted {
-		return "", "", identityhttp.ErrUnavailable
-	}
+// sessionDelivery builds the cookie and synchronizer for an issued session
+// whose bindings s its caller already read. Both callers refuse a zero,
+// replayed or uncommitted issuance before calling it: signinDelivery and
+// the upgrade Handle.
+func sessionDelivery(cookie session.CookiePolicy, out session.IssueResult, s session.SessionSpec, token session.CSRFToken, now time.Time) (string, string, error) {
 	// Guest and upgraded sessions are stamped on database time, which may
 	// lead this clock: the session and its cookie are judged at the
 	// session's instant, which admits a stamp within

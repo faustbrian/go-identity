@@ -2,6 +2,7 @@ package anonymoushttp
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"testing"
 
@@ -34,4 +35,13 @@ func OverrideIssuedSession(t testing.TB, bend func(*session.SessionSpec)) {
 	original := issuedSessionStep
 	issuedSessionStep = func(spec session.SessionSpec) session.SessionSpec { bend(&spec); return spec }
 	t.Cleanup(func() { issuedSessionStep = original })
+}
+
+// ObserveSigninDecodedBody hands observe the decoded signin body until t
+// ends. Tests using it must not call t.Parallel().
+func ObserveSigninDecodedBody(t testing.TB, observe func(map[string]json.RawMessage)) {
+	t.Helper()
+	original := signinDecodedBodyStep
+	signinDecodedBodyStep = observe
+	t.Cleanup(func() { signinDecodedBodyStep = original })
 }

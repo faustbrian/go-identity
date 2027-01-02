@@ -2,6 +2,7 @@ package anonymoushttp
 
 import (
 	"context"
+	"encoding/json"
 	"io"
 	"net/http"
 	"strings"
@@ -169,3 +170,8 @@ var upgradeHandleStep = func(r *http.Request) *http.Request { return r }
 // parsing that wire before it enters a cookie. It returns the wire unchanged
 // in production; tests replace it to prove a malformed wire is never set.
 var revealedWireStep = func(wire string) string { return wire }
+
+// signinDecodedBodyStep runs just after signin decodes its body. It does
+// nothing in production; tests replace it to observe that the borrowed
+// CAPTCHA token bytes are cleared once decoding ends.
+var signinDecodedBodyStep = func(map[string]json.RawMessage) {}
