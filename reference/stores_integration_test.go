@@ -61,6 +61,9 @@ type liveStores struct {
 	// otpOriginProof erases the user's origin-linked anonymous OTP challenges
 	// through the OTP completion after admission.
 	otpOriginProof bool
+	// otpOriginExport exports the target's email history over the OTP
+	// delivery origins before the anonymization erases them.
+	otpOriginExport *referenceOTPOriginEmailExportFixture
 	// otpOriginStores and otpOriginModules re-apply the graph's migrations in
 	// the origin proof's upgrade from a predecessor at erasure v2.
 	otpOriginStores  reference.StoreSet

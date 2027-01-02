@@ -84,6 +84,7 @@ func TestReferencePostgresUserAnonymizationOTPOrigins(t *testing.T) {
 		mfaEnrollment: true, passwordMFA: true, passkey: true, passkeyTOTP: true, passkeySessionHTTP: true,
 		userAnonymization: true, anonymizePendingStatus: true,
 		anonymizeOTPCompletion: true, anonymizeOTPOrigins: true,
+		anonymizeOTPOriginExport: &referenceOTPOriginEmailExportFixture{},
 	}, true)
 }
 

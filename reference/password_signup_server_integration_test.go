@@ -481,7 +481,10 @@ type signupGraphExtensions struct {
 	// anonymizeOTPOrigins erases the anonymous phone sign-in challenge an
 	// origin links to the user through the OTP completion, outside the
 	// settlement sweep.
-	anonymizeOTPOrigins             bool
+	anonymizeOTPOrigins bool
+	// anonymizeOTPOriginExport exports the target's email history over the
+	// OTP delivery origins before the anonymization erases them.
+	anonymizeOTPOriginExport        *referenceOTPOriginEmailExportFixture
 	anonymizeAbsentLocalePreference bool
 
 	anonymizeNativeTOTPFactorErasure                bool
@@ -1262,6 +1265,7 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 	f.deliveryCompletionProof = extensions.anonymizeDeliveryCompletion
 	f.otpCompletionProof = extensions.anonymizeOTPCompletion
 	f.otpOriginProof = extensions.anonymizeOTPOrigins
+	f.otpOriginExport = extensions.anonymizeOTPOriginExport
 	if extensions.anonymizeDeliveryCompletion {
 		f.deliveryCompletionReceipt = &referenceDeliveryReceiptProof{permit: new(bool)}
 	}
@@ -3288,6 +3292,9 @@ func proveReferenceSignupGraphExtensions(t *testing.T, competing bool, extension
 			fixture.configure(t, &c)
 		}
 		if fixture := extensions.emailGenericDeliveryExport; fixture != nil {
+			fixture.configure(t, &c)
+		}
+		if fixture := extensions.anonymizeOTPOriginExport; fixture != nil {
 			fixture.configure(t, &c)
 		}
 		if extensions.phoneVerificationLocale != nil {
@@ -5993,6 +6000,9 @@ END $$`); err != nil {
 		fixture.install(t, ctx, f)
 	}
 	if fixture := extensions.emailGenericDeliveryExport; fixture != nil {
+		fixture.install(t, ctx, f)
+	}
+	if fixture := extensions.anonymizeOTPOriginExport; fixture != nil {
 		fixture.install(t, ctx, f)
 	}
 	if fixture := extensions.passwordChangePreparationRecovery; fixture != nil && fixture.eraseAfterAdmission {

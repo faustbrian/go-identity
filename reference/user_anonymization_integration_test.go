@@ -534,6 +534,13 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 			if withArchive {
 				archive = prepareReferenceLocalErasureArchive(t, ctx, f, features, c, first)
 			}
+			if fixture := f.otpOriginExport; fixture != nil {
+				// A password-only reauthentication stages the export, which the
+				// target's later TOTP factor would forbid; seed both real OTP
+				// sign-in sends and export while that profile still applies.
+				seedReferenceAnonymousPhoneOrigin(t, ctx, f, client, url, origin, first.user)
+				fixture.prove(t, ctx, f, features, c, client, url, origin, first, targetPassword)
+			}
 			if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
 				locale = prepareReferenceLocaleAnonymization(t, ctx, features, first)
 			}
@@ -579,8 +586,11 @@ func proveReferenceUserAnonymization(t *testing.T, ctx context.Context, f liveSt
 	if c.UserAnonymization.LocalePreferences != nil && !localeAbsent {
 		proveReferenceLocaleDoesNotUseMFASession(t, ctx, features, target, locale.changes[1])
 	}
-	if f.otpOriginProof {
+	if f.otpOriginProof && f.otpOriginExport == nil {
 		seedReferenceAnonymousPhoneOrigin(t, ctx, f, client, url, origin, target.user)
+	}
+	if fixture := f.otpOriginExport; fixture != nil {
+		fixture.refuseAfterTOTP(t, ctx, f, features, c, target, targetPassword)
 	}
 	policy.admin, policy.target = actor.user, target.user
 	if c.UserAnonymization.EnableUpdateSnapshotSweep && c.UserAnonymization.SessionCompletion == nil {

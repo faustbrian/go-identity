@@ -120,9 +120,23 @@ func prepareReferenceLocalErasureArchive(t *testing.T, ctx context.Context, f li
 	return prepareReferenceLocalErasureArchiveWithTTL(t, ctx, f, features, c, target, time.Hour)
 }
 
+// referenceExportStage selects how far a genuine export request must get.
+type referenceExportStage uint8
+
+const (
+	// referenceExportStaged admits and stages the export.
+	referenceExportStaged referenceExportStage = iota
+	// referenceExportRequestRefused issues the password child and returns the
+	// export request's refusal.
+	referenceExportRequestRefused
+	// referenceExportReauthRefused returns the password reauthentication's
+	// refusal to issue the export child.
+	referenceExportReauthRefused
+)
+
 func prepareReferenceStagedPrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor, journalOwners ...string) referenceStagedPrivacyExport {
 	t.Helper()
-	staged, err := stageReferencePrivacyExport(t, ctx, f, features, c, target, artifactTTL, passwordText, evidence, projections, journalOwners, false)
+	staged, err := stageReferencePrivacyExport(t, ctx, f, features, c, target, artifactTTL, passwordText, evidence, projections, journalOwners, referenceExportStaged)
 	if err != nil {
 		t.Fatal("original cookie/password child did not admit its own real export", err)
 	}
@@ -133,14 +147,25 @@ func prepareReferenceStagedPrivacyExport(t *testing.T, ctx context.Context, f li
 // and returns its refusal, for rows where a projection must refuse the cut.
 func requestRefusedReferencePrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor) error {
 	t.Helper()
-	_, err := stageReferencePrivacyExport(t, ctx, f, features, c, target, time.Hour, "synthetic-registration-password", evidence, projections, nil, true)
+	_, err := stageReferencePrivacyExport(t, ctx, f, features, c, target, time.Hour, "synthetic-registration-password", evidence, projections, nil, referenceExportRequestRefused)
 	if err == nil {
 		t.Fatal("the export request was admitted")
 	}
 	return err
 }
 
-func stageReferencePrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor, journalOwners []string, refusal bool) (referenceStagedPrivacyExport, error) {
+// requestReauthRefusedReferencePrivacyExport runs the same genuine password
+// reauthentication for an export child and returns its refusal.
+func requestReauthRefusedReferencePrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor) error {
+	t.Helper()
+	_, err := stageReferencePrivacyExport(t, ctx, f, features, c, target, time.Hour, passwordText, evidence, projections, nil, referenceExportReauthRefused)
+	if err == nil {
+		t.Fatal("the password reauthentication issued an export child")
+	}
+	return err
+}
+
+func stageReferencePrivacyExport(t *testing.T, ctx context.Context, f liveStores, features reference.FeatureSet, c reference.StoreConfiguration, target organizationTestHuman, artifactTTL time.Duration, passwordText string, evidence []identity.PrivacyExportEvidenceKey, projections []kernel.Contributor, journalOwners []string, stage referenceExportStage) (referenceStagedPrivacyExport, error) {
 	t.Helper()
 	if len(evidence) == 0 || c.PasswordVerification == nil || c.PasswordSignup == nil || c.DurableAdmission == nil || len(target.cookies) != 1 {
 		t.Fatal("staged export requires the original selected PostgreSQL password graph and evidence")
@@ -308,6 +333,12 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 		TenantID: otpTenant, Session: auth.NewBearerCredential(target.cookies[0].Value), Password: secret,
 		Target: password.VerificationTarget{Purpose: targetProof.Purpose, Action: targetProof.Action, Audience: targetProof.Audience}, Caller: caller,
 		Network: "127.0.0.1", Device: "reference-local-erasure"}}, intent)
+	if stage == referenceExportReauthRefused {
+		if err == nil && issued.Outcome == identity.CommitOutcomeCommitted {
+			return referenceStagedPrivacyExport{}, nil
+		}
+		return referenceStagedPrivacyExport{}, err
+	}
 	if err != nil || issued.Outcome != identity.CommitOutcomeCommitted || issued.CommandID == "" || issued.CommandID == commandID {
 		t.Fatal("genuine target password and synchronizer did not issue the original export child", err)
 	}
@@ -322,7 +353,7 @@ WHERE u.tenant_id=$1 AND u.user_id=$2 AND NOT u.legal_hold`, otpTenant, string(t
 	}
 	caller.Request.Action = "identity.privacy-export.request"
 	queued, err := queue.Request(ctx, identity.PrivacyExportRequest{Intent: intent, Proof: issued.Proof, ActorScope: caller})
-	if refusal {
+	if stage == referenceExportRequestRefused {
 		if err == nil {
 			return referenceStagedPrivacyExport{}, nil
 		}
