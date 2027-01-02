@@ -174,10 +174,7 @@ func TestOAuth2UserInfoAmbiguousTransportIsUnknown(t *testing.T) {
 	})
 	t.Run("token connection dropped", func(t *testing.T) {
 		f := newOAuth2ExchangeFixture(t, func(w http.ResponseWriter, _ *http.Request) {
-			conn, _, err := w.(http.Hijacker).Hijack()
-			if err == nil {
-				conn.Close()
-			}
+			dropConnection(w)
 		}, nil)
 		if _, err := f.exchange(t, t.Context()); oauth2Kind(err) != oauth.Unknown || f.calls.Load() != 1 {
 			t.Fatal("a dropped token connection was not Unknown", err)
@@ -190,10 +187,7 @@ func TestOAuth2UserInfoAmbiguousTransportIsUnknown(t *testing.T) {
 				fmt.Fprint(w, oauth2ValidToken)
 				return
 			}
-			conn, _, err := w.(http.Hijacker).Hijack()
-			if err == nil {
-				conn.Close()
-			}
+			dropConnection(w)
 		}, nil)
 		if _, err := f.exchange(t, t.Context()); oauth2Kind(err) != oauth.Unknown || f.calls.Load() != 2 {
 			t.Fatal("a dropped UserInfo connection was not Unknown", err)
@@ -250,4 +244,14 @@ func TestOAuth2UserInfoFaultAfterAttemptIsUnknown(t *testing.T) {
 	if out, err := f.exchange(t, t.Context()); oauth2Kind(err) != oauth.Unknown || out.Identity.Subject() != "" || f.calls.Load() != 0 {
 		t.Fatal("a fault after the attempt was not Unknown", err)
 	}
+}
+
+// dropConnection closes the response's connection without answering, so
+// the client observes a connection lost after sending.
+func dropConnection(w http.ResponseWriter) {
+	conn, _, err := w.(http.Hijacker).Hijack()
+	if err != nil {
+		return
+	}
+	_ = conn.Close()
 }

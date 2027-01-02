@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 // validatedMetadata and validatedNumericDate run only on tokens the strict
@@ -38,13 +39,21 @@ func TestValidatedNumericDateRefusesOutOfRangeAndNonNumbers(t *testing.T) {
 
 // projectValidatedIdentity refuses metadata whose dates do not convert.
 func TestProjectValidatedIdentityRefusesUnconvertibleDates(t *testing.T) {
-	var p *OIDCProvider
+	p := &OIDCProvider{}
+	var principal fixedPrincipal
 	for _, m := range []validatedTokenMetadata{
 		{IssuedAt: json.RawMessage(`"x"`), ExpiresAt: json.RawMessage(`2`)},
 		{IssuedAt: json.RawMessage(`1`), ExpiresAt: json.RawMessage(`"x"`)},
 	} {
-		if _, ok := p.projectValidatedIdentity(nil, nil, m); ok {
+		if _, ok := p.projectValidatedIdentity([]byte{}, principal, m); ok {
 			t.Fatal("unconvertible dates were projected")
 		}
 	}
 }
+
+// fixedPrincipal is a validated principal with fixed facts.
+type fixedPrincipal struct{}
+
+func (fixedPrincipal) Issuer() string             { return "https://issuer.example" }
+func (fixedPrincipal) Subject() string            { return "subject" }
+func (fixedPrincipal) AuthenticatedAt() time.Time { return time.Time{} }

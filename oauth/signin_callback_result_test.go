@@ -72,11 +72,11 @@ func TestSigninCallbackOutcomeRequiresExactCommittedOriginalSession(t *testing.T
 		t.Fatal(err)
 	}
 	for name, change := range map[string]func(*oauth.IdentityResult){
-		"provider id":         func(r *oauth.IdentityResult) { r.ProviderID = "not an identifier" },
-		"empty subject":       func(r *oauth.IdentityResult) { r.ProviderSubject = "" },
-		"account id":          func(r *oauth.IdentityResult) { r.AccountID = "has space" },
-		"control subject":     func(r *oauth.IdentityResult) { r.ProviderSubject = "subject\u0007" },
-		"other remember":      func(r *oauth.IdentityResult) { r.RememberPolicy = otherRemember },
+		"provider id":     func(r *oauth.IdentityResult) { r.ProviderID = "not an identifier" },
+		"empty subject":   func(r *oauth.IdentityResult) { r.ProviderSubject = "" },
+		"account id":      func(r *oauth.IdentityResult) { r.AccountID = "has space" },
+		"control subject": func(r *oauth.IdentityResult) { r.ProviderSubject = "subject\u0007" },
+		"other remember":  func(r *oauth.IdentityResult) { r.RememberPolicy = otherRemember },
 	} {
 		t.Run(name, func(t *testing.T) {
 			changed := identityResult
