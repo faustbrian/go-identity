@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Add `SigninCallbackConfig.MFAHandoff`, `FormPostCallbackConfig.MFAHandoff`,
+  `MFAHandoffCookie` and `MFAHandoffPath`. With MFAHandoff, the redirect and
+  form-post callbacks answer an enrolled user's OAuth MFA challenge with a
+  303 to the original callback carrying `status=mfa_required`,
+  `challengeID`, `challengeMethods` and `challengeExpiresAt`, and put the
+  one-time bearer only in the `__Secure-identity_mfa_handoff` cookie
+  (Secure, HttpOnly, SameSite=Lax, Path=/v1/mfa, Max-Age at most the
+  challenge expiry). A replayed challenge redirects without the cookie.
+
 - Add `PopupCompleteConfig.MFA`. With it, popup complete answers an
   enrolled user's OAuth MFA challenge like signin-token: 200
   `mfa_required` naming the continuation, with the one-time bearer only

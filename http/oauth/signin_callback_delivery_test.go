@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -384,5 +385,58 @@ func TestSigninCallbackRechecksExpiryAtFinalResponseBoundary(t *testing.T) {
 	requireNoSigninCredentials(t, w)
 	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Location") != "" || owner.calls != 1 {
 		t.Fatal("expired callback credentials crossed final response boundary", w.Code)
+	}
+}
+
+// With MFAHandoff, a committed OAuth MFA challenge redirects to the original
+// callback with status=mfa_required and the continuation, and hands the
+// bearer over only in the Secure HttpOnly Lax handoff cookie scoped to the
+// MFA completion routes; the URL carries no bearer and no session is issued.
+func TestSigninCallbackHandsOffTheMFAChallenge(t *testing.T) {
+	c, _, _, _, r, _ := sharedCallbackFixture(t, "identity.oauth.signin-start")
+	c.Signin.MFAHandoff = true
+	challenge, wire := signinTokenMFAChallenge(t, c.Now(), "https://app.example/complete", true)
+	owner := &signinDeliveryOwner{result: oauth.SigninCallbackResult{MFA: &challenge}}
+	c.Signin.Complete = owner
+	w := serveSigninDelivery(t, c, r)
+	location, err := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusSeeOther || err != nil || location.Host != "app.example" || location.Path != "/complete" {
+		t.Fatal("the MFA challenge did not redirect to its callback", w.Code, w.Header().Get("Location"))
+	}
+	q := location.Query()
+	if q.Get("status") != "mfa_required" || q.Get("challengeID") != "AwMDAwMDAwMDAwMDAwMDAw" || q.Get("challengeMethods") != "totp" || q.Get("challengeExpiresAt") == "" || q.Has("replayed") {
+		t.Fatal("the redirect lost the continuation", location.RawQuery)
+	}
+	if strings.Contains(location.String(), wire) || strings.Contains(w.Body.String(), wire) || w.Header().Get("X-MFA-Token") != "" {
+		t.Fatal("the MFA bearer left the handoff cookie")
+	}
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatal("the handoff issued other cookies", len(cookies))
+	}
+	handoff := cookies[0]
+	if handoff.Name != oauthhttp.MFAHandoffCookie || handoff.Value != wire || handoff.Path != oauthhttp.MFAHandoffPath || handoff.Domain != "" || !handoff.Secure || !handoff.HttpOnly || handoff.SameSite != http.SameSiteLaxMode || handoff.MaxAge < 1 || handoff.MaxAge > 60 {
+		t.Fatal("the handoff cookie weakened its scope or lifetime", handoff.Name, handoff.Path, handoff.MaxAge)
+	}
+}
+
+// A replayed challenge redirects without a cookie; without MFAHandoff the
+// challenge is refused and nothing is handed over.
+func TestSigninCallbackMFAHandoffReplayAndUnselected(t *testing.T) {
+	c, _, _, _, r, _ := sharedCallbackFixture(t, "identity.oauth.signin-start")
+	c.Signin.MFAHandoff = true
+	replayed, _ := signinTokenMFAChallenge(t, c.Now(), "https://app.example/complete", false)
+	c.Signin.Complete = &signinDeliveryOwner{result: oauth.SigninCallbackResult{MFA: &replayed}}
+	w := serveSigninDelivery(t, c, r)
+	location, _ := url.Parse(w.Header().Get("Location"))
+	if w.Code != http.StatusSeeOther || location == nil || location.Query().Get("replayed") != "true" || len(w.Result().Cookies()) != 0 {
+		t.Fatal("a replayed challenge handed a cookie over or lost its redirect", w.Code)
+	}
+	c2, _, _, _, r2, _ := sharedCallbackFixture(t, "identity.oauth.signin-start")
+	fresh, wire := signinTokenMFAChallenge(t, c2.Now(), "https://app.example/complete", true)
+	c2.Signin.Complete = &signinDeliveryOwner{result: oauth.SigninCallbackResult{MFA: &fresh}}
+	w = serveSigninDelivery(t, c2, r2)
+	if w.Code != http.StatusServiceUnavailable || w.Header().Get("Location") != "" || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), wire) {
+		t.Fatal("an unselected MFA handoff was delivered", w.Code)
 	}
 }

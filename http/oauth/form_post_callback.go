@@ -39,6 +39,9 @@ type FormPostCallbackConfig struct {
 	Audience          string
 	Now               func() time.Time
 	MaximumDuration   time.Duration
+	// MFAHandoff answers an enrolled user's OAuth MFA challenge like the
+	// redirect callback's MFAHandoff.
+	MFAHandoff bool
 }
 
 // Format redacts borrowed owners.
@@ -217,6 +220,21 @@ func NewFormPostCallbackHandler(c FormPostCallbackConfig) (http.Handler, error) 
 			out, err := c.Complete.FormPostCallback(r.Context(), s.request)
 			if err != nil {
 				formPostCallbackReject(w, r, err)
+				return
+			}
+			if out.MFA != nil {
+				if !c.MFAHandoff {
+					formPostCallbackReject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				handoff, target, current, err := callbackMFAHandoff(c.Now, *out.MFA)
+				if err != nil || r.Context().Err() != nil {
+					formPostCallbackReject(w, r, identityhttp.ErrUnavailable)
+					return
+				}
+				// The frontchannel correlation cookie is spent here too.
+				owner.cookies, owner.redirect, owner.ctx, owner.current = append(handoff, flow.String()), target, r.Context(), current
+				http.Redirect(w, r, target, http.StatusSeeOther)
 				return
 			}
 			cookies, current, err := signinCallbackDelivery(delivery, selected, s.request.TenantID, out)

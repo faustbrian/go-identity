@@ -60,6 +60,12 @@ type SigninCallbackConfig struct {
 	// popup result page instead of a redirect. Nil refuses popup
 	// transactions at this callback.
 	Popup oauth.PopupSignin
+	// MFAHandoff answers an enrolled user's OAuth MFA challenge with
+	// MFAHandoffCookie and a 303 to the original callback carrying
+	// status=mfa_required and the continuation, never the bearer. Select it
+	// only with Complete's CallbackHandoff composition and the oauth http/mfa
+	// arms that read MFAHandoffCookie; without it a challenge is refused.
+	MFAHandoff bool
 }
 
 // Format redacts borrowed owners and browser-device custody.
@@ -311,6 +317,21 @@ func newSigninCallbackHandler(c Config) (http.Handler, error) {
 				out, err := selected.Complete.Callback(r.Context(), s.signin)
 				if err != nil {
 					reject(w, r, err)
+					return
+				}
+				if out.MFA != nil {
+					if !selected.MFAHandoff {
+						reject(w, r, identityhttp.ErrUnavailable)
+						return
+					}
+					handoff, target, current, err := callbackMFAHandoff(c.Now, *out.MFA)
+					if err != nil || r.Context().Err() != nil {
+						reject(w, r, identityhttp.ErrUnavailable)
+						return
+					}
+					delivery := r.Context().Value(sharedCallbackKey{}).(*sharedCallbackDelivery)
+					delivery.cookies, delivery.redirect, delivery.ctx, delivery.current = handoff, target, r.Context(), current
+					http.Redirect(w, r, target, http.StatusSeeOther)
 					return
 				}
 				outcome = out.Outcome
