@@ -51,8 +51,13 @@ const formPostLinkResultProfile = "identity-oauth-form-post-link-result-v1"
 const formPostLinkResultLifetime = 60 * time.Second
 
 // formPostLinkResultWireLimit bounds the sealed envelope, whose plaintext
-// carries the raw form body.
-const formPostLinkResultWireLimit = 6 << 10
+// carries the raw form body. The transport carries the result in one
+// cookie: browsers cap a cookie near 4096 bytes with its attributes, and the
+// transport's cookie decoder accepts at most 3800 bytes of name and value.
+// This wire size encodes to at most 3755 base64url characters. A form too
+// large for it is refused before the receipt is recorded, so the
+// transaction is not spent.
+const formPostLinkResultWireLimit = 2816
 
 type formPostLinkResult struct {
 	Schema      uint8
