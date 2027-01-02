@@ -152,8 +152,8 @@ func (c AccountUnlinkConfig) decodeAccountUnlink(r *http.Request, network *ident
 	if err != nil || s.facts.Realm() != identityhttp.RealmTenant || s.facts.Origin() != string(c.Origin) {
 		return s, identity.ForbiddenError{}
 	}
-	key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-	if err != nil || !present {
+	key, err := decoder.RequiredIdempotencyKey(r)
+	if err != nil {
 		return s, identityhttp.ErrInvalidInput
 	}
 	if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {

@@ -127,8 +127,8 @@ func NewLinkTokenHandler(c LinkTokenConfig) (http.Handler, error) {
 			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			bearer, present, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, err := session.ParseToken(bearer.Token()); err != nil {

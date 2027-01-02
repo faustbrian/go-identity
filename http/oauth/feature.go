@@ -350,8 +350,8 @@ func newHandler(c Config, callback bool) (http.Handler, error) {
 			if err != nil || s.facts.Realm() != identityhttp.RealmTenant || s.facts.Scheme() != "https" || s.facts.Origin() != string(c.Origin) {
 				return s, identity.ForbiddenError{}
 			}
-			bearer, present, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, err := session.ParseToken(bearer.Token()); err != nil {

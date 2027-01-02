@@ -221,8 +221,8 @@ func (c LogoutConfig) decodeLogoutStart(r *http.Request, network *identityhttp.N
 	if err != nil || s.facts.Realm() != identityhttp.RealmTenant || s.facts.Scheme() != "https" || s.facts.Origin() != string(c.Origin) {
 		return s, identity.ForbiddenError{}
 	}
-	key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-	if err != nil || !present {
+	key, err := decoder.RequiredIdempotencyKey(r)
+	if err != nil {
 		return s, identityhttp.ErrInvalidInput
 	}
 	if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
