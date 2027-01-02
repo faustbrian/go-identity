@@ -213,8 +213,8 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			key, present, e := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if e != nil || !present {
+			key, e := decoder.RequiredIdempotencyKey(r)
+			if e != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			for name := range r.Header {
@@ -232,12 +232,12 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 			if _, e = origin.Check(r); e != nil {
 				return s, failure{status: 403, code: "origin_denied"}
 			}
-			cookie, present, e := decoder.CookieBearer(r, "__Host-identity_flow", identityhttp.HeaderRequired)
-			if e != nil || !present {
+			cookie, e := decoder.RequiredCookieBearer(r, "__Host-identity_flow")
+			if e != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			deviceCookie, devicePresent, e := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if e != nil || !devicePresent {
+			deviceCookie, e := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if e != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			device, e := devices.Resolve(r.Context(), c.Now(), facts.TenantID(), facts.Origin(), deviceCookie.Token())
