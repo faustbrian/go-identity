@@ -38,6 +38,7 @@ func TestKeyFieldsNeverPrint(t *testing.T) {
 		{&FormPostCallbackRequest{}, true},
 		{&GoogleCredential{}, true},
 		{&LinkStartRequest{}, true},
+		{&FormPostLinkCompleteRequest{}, true},
 		{&LinkStartResult{}, true},
 		{&LinkTokenRequest{}, true},
 		{&OAuth2RefreshProvider{}, false},
