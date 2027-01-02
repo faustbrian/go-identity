@@ -21,7 +21,7 @@ func entropyExclusionReason(line string) bool {
 	if !found {
 		_, reason, _ = strings.Cut(line, "\t")
 	}
-	for _, premise := range []string{"NewCommandID", "crypto/rand", "rand.Reader"} {
+	for _, premise := range []string{"NewCommandID", "NewSubjectID", "NewLifecycleEventID", "NewPreAuthTransactionID", "crypto/rand", "rand.Reader", "entropy"} {
 		if strings.Contains(reason, premise) {
 			return true
 		}
@@ -30,7 +30,8 @@ func entropyExclusionReason(line string) bool {
 }
 
 // TestCoverageExclusionsDoNotAssumeEntropy fails on any .coverage-exclusions
-// entry whose reason rests on NewCommandID, crypto/rand or rand.Reader.
+// entry whose reason rests on an identity ID generator, crypto/rand,
+// rand.Reader or entropy never failing.
 func TestCoverageExclusionsDoNotAssumeEntropy(t *testing.T) {
 	file, err := os.Open(".coverage-exclusions")
 	if err != nil {
@@ -56,6 +57,10 @@ func TestEntropyExclusionReasonVerdicts(t *testing.T) {
 		"a/b.go:F@1+2#3  identity.NewCommandID fails only when crypto/rand fails": true,
 		"a/b.go:F@1+2#3  New fails only when crypto/rand fails":                   true,
 		"a/b.go:F@1+2#3\tonly when rand.Reader returns an error":                  true,
+		"a/b.go:F@1+2#3  NewSubjectID cannot fail":                                true,
+		"a/b.go:F@1+2#3  NewPreAuthTransactionID cannot fail":                     true,
+		"a/b.go:F@1+2#3  NewLifecycleEventID cannot fail":                         true,
+		"a/b.go:F@1+2#3  the entropy source never runs dry":                       true,
 		"a/b.go:F@1+2#3  json.Marshal of a struct of strings cannot fail":         false,
 		"# a comment naming NewCommandID":                                         false,
 		"":                                                                        false,
