@@ -34,6 +34,7 @@ type adminStatusPort struct {
 	ignoreAdmission   bool
 	err               error
 	change            func(*identity.UserStatusResult)
+	bounded           func(context.Context) context.Context
 }
 
 func (p *adminStatusPort) BanUserWithAdmission(ctx context.Context, input sessionhttp.AdminUserStatusInput, admit func(context.Context, identity.UserID) error) (identity.UserStatusResult, error) {
@@ -51,8 +52,12 @@ func (p *adminStatusPort) run(ctx context.Context, input sessionhttp.AdminUserSt
 	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > time.Second {
 		p.t.Error("native status call lost bounded deadline")
 	}
+	admitted := ctx
+	if p.bounded != nil {
+		admitted = p.bounded(ctx)
+	}
 	for range p.admissions {
-		if err := admit(ctx, p.actor); err != nil && !p.ignoreAdmission {
+		if err := admit(admitted, p.actor); err != nil && !p.ignoreAdmission {
 			return identity.UserStatusResult{}, err
 		}
 	}
