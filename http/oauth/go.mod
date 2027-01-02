@@ -17,7 +17,7 @@ require (
 	github.com/faustbrian/go-identity/oauth/providers v0.0.0-20261126135002-a348d77d3a7d
 	github.com/faustbrian/go-identity/oauth/proxy v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/risk v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/session v0.0.0-20270102003231-c65fb4af655b
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/faustbrian/go-secret-envelope/v2 v2.0.1
 	github.com/felixge/httpsnoop v1.1.0

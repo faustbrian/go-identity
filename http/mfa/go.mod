@@ -12,7 +12,7 @@ require (
 	github.com/faustbrian/go-identity/http v0.0.0-20261228173721-65d035520c26
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261229184628-ebaa01927b82
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d
-	github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/session v0.0.0-20270102003231-c65fb4af655b
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1
 	github.com/faustbrian/go-webauthn v0.0.0-20261222070629-4d49dd76443b

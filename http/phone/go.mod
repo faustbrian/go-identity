@@ -13,7 +13,7 @@ require (
 	github.com/faustbrian/go-identity/otp v0.0.0-20261223172148-516f2ddca33d
 	github.com/faustbrian/go-identity/phone v0.0.0-20261215105204-5b64343a298d
 	github.com/faustbrian/go-identity/risk v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/session v0.0.0-20261225215013-5c7a179770e6
+	github.com/faustbrian/go-identity/session v0.0.0-20270102003231-c65fb4af655b
 	github.com/faustbrian/go-json-schema/v2 v2.0.0
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-password/v2 v2.0.2-0.20261015050515-4eb0fefa60ff
