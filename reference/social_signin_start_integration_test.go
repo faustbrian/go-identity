@@ -174,7 +174,7 @@ func proveNativeSocialSignin(t *testing.T, ctx context.Context, c reference.Stor
 		t.Fatal(err)
 	}
 	providers := n.Providers
-	if completion != nil && completion.mode == "form-post" {
+	if completion != nil && (completion.mode == "form-post" || completion.mode == "form-post-mfa") {
 		completion.formPost = nativeFormPostProvider(t, ctx, c, d, completion.provider, origin)
 		providers = []oauth.Provider{completion.formPost}
 	}
@@ -331,6 +331,10 @@ func proveNativeSocialSessionCompletion(t *testing.T, ctx context.Context, c ref
 	}
 	if f.mode == "form-post" {
 		proveNativeSocialSigninFormPost(t, ctx, d, owner, service, r, start, f)
+		return
+	}
+	if f.mode == "form-post-mfa" {
+		proveNativeSocialSigninFormPostMFA(t, ctx, c, d, owner, service, r, f)
 		return
 	}
 	provider := *f.provider.server.Client()

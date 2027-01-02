@@ -606,17 +606,24 @@ func passwordTOTPHTTPProfileFor(c StoreConfiguration, base *preAuthHTTPState, h 
 // for a method the challenge never offers. A user is never told a method
 // works that no route completes.
 func requireOAuthMFAArms(c StoreConfiguration) error {
-	// Signin-token and popup complete deliver the OAuth MFA challenge; the
-	// redirect and form-post callbacks refuse enrolled users without one.
-	if c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.SocialOAuth.Signin.MFA == nil || c.HTTPSocialOAuth == nil || !c.HTTPSocialOAuth.SigninToken && !c.HTTPSocialOAuth.Popup {
+	// Signin-token and popup complete deliver the OAuth MFA challenge in
+	// their response; the redirect and form-post callbacks hand it off to the
+	// same arms through the handoff cookie.
+	if c.SocialOAuth == nil || c.SocialOAuth.Signin == nil || c.SocialOAuth.Signin.MFA == nil || c.HTTPSocialOAuth == nil {
 		return nil
 	}
-	h := HTTPMFAConfiguration{}
+	h := c.HTTPSocialOAuth
+	if !h.SigninToken && !h.Popup && !h.Callback && !h.FormPost {
+		// MFA selected with no mode that can deliver it refuses every enrolled
+		// user: dead configuration, refused at composition.
+		return identity.InvalidInputError{Field: "reference_http_mfa_oauth_arms"}
+	}
+	arms := HTTPMFAConfiguration{}
 	if c.HTTPMFA != nil {
-		h = *c.HTTPMFA
+		arms = *c.HTTPMFA
 	}
 	methods := c.SocialOAuth.Signin.MFA.Challenge.AllowedMethods
-	if slices.Contains(methods, "totp") != h.OAuthTOTPVerify || slices.Contains(methods, "recovery-code") != h.OAuthRecoveryUse {
+	if slices.Contains(methods, "totp") != arms.OAuthTOTPVerify || slices.Contains(methods, "recovery-code") != arms.OAuthRecoveryUse {
 		return identity.InvalidInputError{Field: "reference_http_mfa_oauth_arms"}
 	}
 	return nil

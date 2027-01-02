@@ -33,6 +33,7 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 		if n.http.Popup {
 			config.Signin.Popup = n.signin.complete
 		}
+		config.Signin.MFAHandoff = n.signin.totp != nil
 	}
 	var selection oauthhttp.FeatureConfig
 	if n.http.LinkStart {
@@ -66,7 +67,7 @@ func (s *Server) socialOAuthFeature(network identityhttp.NetworkConfig) (*identi
 			if n.signin.signup != nil {
 				complete = n.signin.signup
 			}
-			selection.FormPostCallback = &oauthhttp.FormPostCallbackConfig{Network: network, Provider: n.profile, Complete: complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration}
+			selection.FormPostCallback = &oauthhttp.FormPostCallbackConfig{Network: network, Provider: n.profile, Complete: complete, Rate: s.state.httpRate.limiter, Cookie: f.session.config.Cookie, CSRFCookie: n.signin.csrfCookie, Origin: identityhttp.Origin(n.origin), CallbackAllowlist: n.callbacks, Audience: n.signin.audience, Now: time.Now, MaximumDuration: n.duration, MFAHandoff: n.signin.totp != nil}
 		}
 		if n.http.Popup {
 			if n.signin.signup != nil {

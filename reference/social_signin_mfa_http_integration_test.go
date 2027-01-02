@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/cookiejar"
+	"net/url"
 	"regexp"
 	"slices"
 	"strings"
@@ -496,8 +497,113 @@ func proveReferenceSocialSigninTokenMFAHTTP(t *testing.T, ctx context.Context, b
 	if again, _ := recover("CwsLCwsLCwsLCwsLCwsLCw", "oauth"); again.StatusCode == http.StatusOK || sessions() != before+2 {
 		t.Fatal("a consumed OAuth recovery continuation completed again", again.StatusCode)
 	}
+	completed := before + 2
 	if c.HTTPSocialOAuth.Popup {
-		provePopupMFAHTTP(t, base, endpoint, origin, callback, factor, secret, d, sessions, before+2)
+		provePopupMFAHTTP(t, base, endpoint, origin, callback, factor, secret, d, sessions, completed)
+		completed++
+	}
+	proveRedirectMFAHandoffHTTP(t, base, endpoint, origin, callback, factor, secret, d, sessions, completed)
+}
+
+// unspentTOTPCode is the first TOTP step after the factor's last spent one,
+// once the database clock admits it within skew: database time, never the
+// test's clock.
+func unspentTOTPCode(t *testing.T, d reference.ReferenceDependencies, factor mfa.FactorID, secret []byte) string {
+	t.Helper()
+	for range 70 {
+		var last, now int64
+		if err := d.PostgreSQL.Raw().QueryRow(t.Context(), `SELECT last_step, floor(extract(epoch from clock_timestamp())/30)::bigint FROM identity_mfa.totp_factors WHERE factor_id=$1`, string(factor)).Scan(&last, &now); err != nil {
+			t.Fatal("factor step unavailable", err)
+		}
+		if now+1 > last {
+			return passwordMFAFixtureCode(secret, time.Unix((last+1)*30, 0))
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Fatal("no unspent TOTP step became admissible")
+	return ""
+}
+
+// proveRedirectMFAHandoffHTTP signs the enrolled user in through the redirect
+// callback: it answers a 303 to the app callback carrying status=mfa_required
+// and the continuation, never the bearer, which goes only into the Secure
+// HttpOnly Lax handoff cookie scoped to /v1/mfa. The browser sends that
+// cookie to the oauth TOTP arm with no body token, another browser is
+// refused, and the sign-in clears the cookie.
+func proveRedirectMFAHandoffHTTP(t *testing.T, base *http.Client, endpoint, origin, callback string, factor mfa.FactorID, secret []byte, d reference.ReferenceDependencies, sessions func() int, before int) {
+	t.Helper()
+	b := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
+	start := b.post("/v1/oauth/signin-start", origin, map[string]any{"flowID": b.flowID, "provider": "reference-oidc", "callback": callback, "errorCallback": origin + "/social/error", "scopes": []string{"openid", "profile"}, "signupDisabled": true, "remember": false}, map[string]string{"Idempotency-Key": "reference-redirect-mfa"})
+	var started struct{ RedirectURI string }
+	err := json.NewDecoder(start.Body).Decode(&started)
+	_ = start.Body.Close()
+	if start.StatusCode != http.StatusOK || err != nil || started.RedirectURI == "" {
+		t.Fatal("redirect-mode initiation failed", start.StatusCode, err)
+	}
+	authorization := b.get(started.RedirectURI)
+	_ = authorization.Body.Close()
+	if authorization.StatusCode != http.StatusSeeOther {
+		t.Fatal("the provider did not navigate back", authorization.StatusCode)
+	}
+	callbackURL := authorization.Header.Get("Location")
+	landed := b.get(callbackURL)
+	_ = landed.Body.Close()
+	target, err := url.Parse(landed.Header.Get("Location"))
+	if landed.StatusCode != http.StatusSeeOther || err != nil || target.String() == "" {
+		t.Fatal("the redirect callback did not hand the challenge off", landed.StatusCode)
+	}
+	q := target.Query()
+	if strings.Split(target.String(), "?")[0] != callback || q.Get("status") != "mfa_required" || q.Get("challengeID") == "" || q.Get("challengeMethods") != "recovery-code totp" || q.Get("challengeExpiresAt") == "" || sessions() != before {
+		t.Fatal("the handoff redirect lost the continuation or issued a session", target.String())
+	}
+	var handoff *http.Cookie
+	for _, cookie := range landed.Cookies() {
+		if cookie.Name == "__Secure-identity_mfa_handoff" {
+			handoff = cookie
+		} else if cookie.Name != "__Host-identity_oauth_state" && strings.Contains(cookie.Name, "session") {
+			t.Fatal("the handoff issued a session cookie", cookie.Name)
+		}
+	}
+	if handoff == nil || handoff.Value == "" || handoff.Path != "/v1/mfa" || handoff.Domain != "" || !handoff.Secure || !handoff.HttpOnly || handoff.SameSite != http.SameSiteLaxMode || handoff.MaxAge < 1 || handoff.MaxAge > 300 || strings.Contains(target.String(), handoff.Value) {
+		t.Fatal("the handoff cookie is missing or weakened", handoff)
+	}
+	// Replaying the provider's callback hands off no second bearer.
+	again := b.get(callbackURL)
+	_ = again.Body.Close()
+	for _, cookie := range again.Cookies() {
+		if cookie.Name == "__Secure-identity_mfa_handoff" && cookie.Value != "" {
+			t.Fatal("a replayed redirect callback handed off a second bearer")
+		}
+	}
+	if sessions() != before {
+		t.Fatal("a replayed redirect callback issued a session")
+	}
+	code := unspentTOTPCode(t, d, factor, secret)
+	verify := func(browser *referencePopupBrowser, command string) *http.Response {
+		t.Helper()
+		return browser.post("/v1/mfa/totp-verify", origin, map[string]any{"commandID": command, "preAuthID": b.flowID, "challengeID": q.Get("challengeID"), "factorID": string(factor), "code": code, "callbackURL": callback, "trustDevice": false}, map[string]string{"X-MFA-Variant": "oauth"})
+	}
+	// Another browser holds neither the handoff cookie nor this flow.
+	other := newReferencePopupBrowser(t, t.Context(), base, endpoint, origin)
+	crossed := verify(other, "EhISEhISEhISEhISEhISEg")
+	_ = crossed.Body.Close()
+	if crossed.StatusCode == http.StatusOK || sessions() != before {
+		t.Fatal("another browser completed the redirect MFA continuation", crossed.StatusCode)
+	}
+	// The browser's own jar sends the handoff cookie to /v1/mfa.
+	done := verify(b, "ExMTExMTExMTExMTExMTEw")
+	doneWire, err := io.ReadAll(done.Body)
+	_ = done.Body.Close()
+	var signed struct{ SignedIn bool }
+	if err != nil || done.StatusCode != http.StatusOK || json.Unmarshal(doneWire, &signed) != nil || !signed.SignedIn || sessions() != before+1 {
+		t.Fatal("the redirect browser did not complete its MFA continuation from the handoff cookie", done.StatusCode, string(doneWire))
+	}
+	cleared := false
+	for _, set := range done.Header.Values("Set-Cookie") {
+		cleared = cleared || strings.HasPrefix(set, "__Secure-identity_mfa_handoff=;") && strings.Contains(set, "Max-Age=0")
+	}
+	if !cleared {
+		t.Fatal("the sign-in did not clear the handoff cookie")
 	}
 }
 
@@ -532,24 +638,7 @@ func provePopupMFAHTTP(t *testing.T, base *http.Client, endpoint, origin, callba
 	}
 	referencePopupRefused(t, replay, http.StatusConflict, "replayed", "a completed popup MFA transaction completed again")
 	// The signin-token journey already spent the factor's admissible steps.
-	// Take the first step after its last one once the database clock admits
-	// it within skew: database time, never the test's clock.
-	unspent := func() string {
-		t.Helper()
-		for range 70 {
-			var last, now int64
-			if err := d.PostgreSQL.Raw().QueryRow(t.Context(), `SELECT last_step, floor(extract(epoch from clock_timestamp())/30)::bigint FROM identity_mfa.totp_factors WHERE factor_id=$1`, string(factor)).Scan(&last, &now); err != nil {
-				t.Fatal("factor step unavailable", err)
-			}
-			if now+1 > last {
-				return passwordMFAFixtureCode(secret, time.Unix((last+1)*30, 0))
-			}
-			time.Sleep(500 * time.Millisecond)
-		}
-		t.Fatal("no unspent TOTP step became admissible")
-		return ""
-	}
-	value := unspent()
+	value := unspentTOTPCode(t, d, factor, secret)
 	verify := func(browser *referencePopupBrowser, command string) *http.Response {
 		t.Helper()
 		return browser.post("/v1/mfa/totp-verify", origin, map[string]any{"commandID": command, "preAuthID": b.flowID, "challengeID": challenge.ChallengeID, "factorID": string(factor), "token": proof, "code": value, "callbackURL": callback, "trustDevice": false}, map[string]string{"X-MFA-Variant": "oauth"})

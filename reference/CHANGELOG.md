@@ -13,6 +13,15 @@
   A standalone `PasswordOTPLoginSendConfig` is outside the store
   configuration, so composition cannot compare its keys.
 
+- With OAuth MFA composed, the redirect and form-post callbacks now hand an
+  enrolled user's MFA challenge to the app: a 303 to the original callback
+  with `status=mfa_required` and the continuation, and the one-time bearer
+  only in the `__Secure-identity_mfa_handoff` cookie, which the oauth
+  http/mfa arms read with the token omitted. Composition refuses OAuth MFA
+  when no selected social mode can deliver the challenge, and requires the
+  oauth arms for every advertised method in every delivering mode. Pins
+  oauth/postgres, http/oauth and http/mfa at the handoff.
+
 - The managed confidential OIDC issuer's delegated human-code exchange admits
   an access token from a password/TOTP session and stops once that
   session's factor is disabled. The Reference pins go-oauth-server/postgres

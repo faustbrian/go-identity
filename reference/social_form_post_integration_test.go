@@ -4,18 +4,21 @@ package reference_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	auth "github.com/faustbrian/go-authentication/v2"
 	identity "github.com/faustbrian/go-identity"
+	mfapg "github.com/faustbrian/go-identity/mfa/postgres"
 	"github.com/faustbrian/go-identity/oauth"
 	oauthpg "github.com/faustbrian/go-identity/oauth/postgres"
 	"github.com/faustbrian/go-identity/reference"
@@ -63,6 +66,13 @@ func rejectReferenceFormPost(t *testing.T, c *reference.StoreConfiguration, reje
 // identity then signs that account in through SigninCompletionService.
 func TestReferencePostgresConfiguredOIDCNativeFormPostSignin(t *testing.T) {
 	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCNativeSignin: true, socialOIDCNativeMode: "form-post"}, true)
+}
+
+// An MFA-enrolled linked user signing in through form_post continues into
+// the OAuth MFA challenge only when the completion hands it off
+// (CallbackHandoff); without it the user is refused and nothing is sealed.
+func TestReferencePostgresConfiguredOIDCNativeFormPostMFA(t *testing.T) {
+	proveReferenceSignupGraphExtensions(t, false, signupGraphExtensions{postgresBaseline: true, socialOIDC: true, socialOIDCLinkOnly: true, socialOIDCNativeSignin: true, socialOIDCNativeMode: "form-post-mfa", mfaEnrollment: true}, true)
 }
 
 func TestReferenceGenericOIDCFormPostFirstAccount(t *testing.T) {
@@ -579,5 +589,88 @@ func proveReferenceFormPostInterruptedMigration(t *testing.T, ctx context.Contex
 	}
 	if got := status(); got != reference.MigrationCompatible {
 		t.Fatal("resumed form_post history not compatible", got)
+	}
+}
+
+// proveNativeSocialSigninFormPostMFA proves through real PostgreSQL that a
+// form_post signin of the enrolled linked user refuses and seals nothing
+// without CallbackHandoff, and with it commits the challenge and its
+// continuation, whose bearer the HTTP owner hands off.
+func proveNativeSocialSigninFormPostMFA(t *testing.T, ctx context.Context, c reference.StoreConfiguration, d reference.ReferenceDependencies, owner *oauthpg.SigninService, plain *oauthpg.SigninCompletionService, r oauth.SigninStartRequest, f *nativeSigninCompletionFixture) {
+	t.Helper()
+	db := d.PostgreSQL.Raw()
+	issuer := c.PasswordSignup.Issuer
+	issuer.Audience = c.PasswordSignin.Native.Profile.Audience
+	issuer.Crypto.Limits.MaxCaveats = 16
+	config := oauthpg.SigninMFAConfig{AllowedMethods: []string{"totp"}, Lifetime: time.Minute, MaxAttempts: 3, IssuerURL: r.Origin, Issuer: issuer, Custody: c.PasswordSignup.Preparation}
+	refusing, err := plain.WithMFA(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.CallbackHandoff = true
+	handing, err := plain.WithMFA(config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	steps, err := (mfapg.OAuthContinuationMigrationSource{Base: mfapg.ContinuationMigrationSource{Base: mfapg.MigrationSource{Version: 1}, Version: 2}, Version: 3, ValidationVersion: 4}).Load(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range steps[len(steps)-2:] {
+		if _, err := db.Exec(ctx, step.UpSQL()); err != nil {
+			t.Fatal("OAuth continuation origin", err)
+		}
+	}
+	if err := handing.CheckMFAReadiness(ctx); err != nil {
+		t.Fatal("readiness refused the installed OAuth origin", err)
+	}
+	seedOAuthMFATOTP(t, ctx, c, d, f.user)
+	client := *f.provider.server.Client()
+	signin := func(service *oauthpg.SigninCompletionService, key string) (oauth.SigninCallbackResult, error) {
+		t.Helper()
+		request := r
+		request.IdempotencyKey, err = identity.NewIdempotencyKey([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		start, err := owner.SigninStart(ctx, request)
+		if err != nil || start.RedirectURI.Query().Get("response_mode") != "form_post" {
+			t.Fatal("native form_post start", err)
+		}
+		page, err := client.Get(start.RedirectURI.String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, err := io.ReadAll(page.Body)
+		_ = page.Body.Close()
+		if err != nil || page.StatusCode != http.StatusOK {
+			t.Fatal("provider form_post page", page.StatusCode, err)
+		}
+		callback, err := oauth.ParseFormPostCallback(ctx, string(raw), f.formPost.Profile())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer callback.Destroy()
+		return service.FormPostCallback(ctx, oauth.FormPostCallbackRequest{Callback: callback, TenantID: r.TenantID, Correlation: start.FormPostCorrelation, Origin: r.Origin, Network: r.Network})
+	}
+	continuations := func(command identity.CommandID) int {
+		t.Helper()
+		raw, err := base64.RawURLEncoding.DecodeString(string(command))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var n int
+		if err := db.QueryRow(ctx, `SELECT count(*) FROM identity_mfa.continuations WHERE tenant_id=$1 AND origin_purpose='identity.oauth.callback' AND origin_command_id=$2`, string(r.TenantID), raw).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	out, err := signin(refusing, "native-form-post-mfa-refused")
+	if err == nil || out.MFA != nil || out.Session.Token != (session.Token{}) || out.Session.CommandID == "" || continuations(out.Session.CommandID) != 0 {
+		t.Fatal("form_post without CallbackHandoff sealed a challenge or issued a session", err, out.MFA != nil)
+	}
+	out, err = signin(handing, "native-form-post-mfa-handoff")
+	if err != nil || out.MFA == nil || out.MFA.Replayed || out.Session.Token != (session.Token{}) || continuations(out.MFA.SigninCommandID) != 1 || !slices.Equal(out.MFA.Methods, []string{"totp"}) {
+		t.Fatal("form_post with CallbackHandoff did not commit the challenge and its continuation", err, out.MFA != nil)
 	}
 }

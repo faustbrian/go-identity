@@ -150,7 +150,11 @@ func composeSocialSignin(c StoreConfiguration, d ReferenceDependencies, evaluati
 		if p.Signup != nil || !slices.Equal(p.MFA.Challenge.AllowedMethods, p.MFA.composedMethods()) {
 			return nil, invalid
 		}
-		complete, err = complete.WithMFA(p.MFA.Challenge)
+		// The redirect and form-post callbacks hand the challenge off through
+		// the oauth http/mfa arms whenever they are composed.
+		challenge := p.MFA.Challenge
+		challenge.CallbackHandoff = c.HTTPSocialOAuth != nil && (c.HTTPSocialOAuth.Callback || c.HTTPSocialOAuth.FormPost)
+		complete, err = complete.WithMFA(challenge)
 		if err != nil {
 			return nil, err
 		}

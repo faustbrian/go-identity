@@ -198,6 +198,11 @@ func TestOAuthMFAArmsCoverEveryAdvertisedMethod(t *testing.T) {
 	graph := func(methods []string, h *HTTPMFAConfiguration, token bool) StoreConfiguration {
 		return StoreConfiguration{SocialOAuth: &SocialOAuthConfiguration{Signin: &SocialOAuthSigninConfiguration{MFA: &SocialOAuthMFAConfiguration{Challenge: oauthpg.SigninMFAConfig{AllowedMethods: methods}}}}, HTTPSocialOAuth: &HTTPSocialOAuthConfiguration{SigninToken: token}, HTTPMFA: h}
 	}
+	callback := func(methods []string, h *HTTPMFAConfiguration) StoreConfiguration {
+		c := graph(methods, h, false)
+		c.HTTPSocialOAuth.Callback = true
+		return c
+	}
 	popup := func(methods []string, h *HTTPMFAConfiguration) StoreConfiguration {
 		c := graph(methods, h, false)
 		c.HTTPSocialOAuth.Popup = true
@@ -212,7 +217,10 @@ func TestOAuthMFAArmsCoverEveryAdvertisedMethod(t *testing.T) {
 		"recovery without its arm":    {graph([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true}, true), false},
 		"recovery arm, never offered": {graph([]string{"totp"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true}, true), false},
 		"no HTTP MFA at all":          {graph([]string{"totp"}, nil, true), false},
-		"no signin-token":             {graph([]string{"totp", "recovery-code"}, nil, false), true},
+		"no delivering mode":          {graph([]string{"totp", "recovery-code"}, nil, false), false},
+		"callback with both arms":     {callback([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true}), true},
+		"callback without its arms":   {callback([]string{"totp"}, nil), false},
+		"no social http":              {StoreConfiguration{SocialOAuth: &SocialOAuthConfiguration{Signin: &SocialOAuthSigninConfiguration{MFA: &SocialOAuthMFAConfiguration{}}}}, true},
 		"popup with both arms":        {popup([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true, OAuthRecoveryUse: true}), true},
 		"popup without its arms":      {popup([]string{"totp", "recovery-code"}, nil), false},
 		"popup recovery without arm":  {popup([]string{"totp", "recovery-code"}, &HTTPMFAConfiguration{OAuthTOTPVerify: true}), false},
