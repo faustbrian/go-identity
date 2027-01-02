@@ -241,9 +241,8 @@ func newHandler(c VerificationConfig, mode int, middleware []identityhttp.Middle
 			if err != nil {
 				return s, failure{403, "origin_or_csrf_denied", 0}
 			}
-			var present bool
-			s.bearer, present, err = decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			s.bearer, err = decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, failure{403, "denied", 0}
 			}
 			if _, err = session.ParseToken(s.bearer.Token()); err != nil {
@@ -268,8 +267,8 @@ func newHandler(c VerificationConfig, mode int, middleware []identityhttp.Middle
 				if err != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
-				device, found, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-				if err != nil || !found {
+				device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+				if err != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
 				s.device, err = devices.Resolve(r.Context(), c.Now(), s.facts.TenantID(), string(c.Origin), device.Token())
