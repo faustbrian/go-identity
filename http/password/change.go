@@ -329,8 +329,8 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.facts = facts
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.key = key
@@ -338,8 +338,8 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 				if _, _, err := decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
-				s.bearer, present, err = decoder.CookieBearer(r, cookieName, identityhttp.HeaderRequired)
-				if err != nil || !present {
+				s.bearer, err = decoder.RequiredCookieBearer(r, cookieName)
+				if err != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
 				s.csrf, _, err = identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
@@ -352,6 +352,7 @@ func NewChangeHandlerWithMiddleware(c ChangeConfig, middleware []identityhttp.Mi
 						return s, identityhttp.ErrInvalidInput
 					}
 				}
+				var present bool
 				s.bearer, present, err = decoder.Bearer(r, identityhttp.HeaderRequired)
 				if err != nil || !present {
 					return s, identityhttp.ErrInvalidInput

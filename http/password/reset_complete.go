@@ -251,8 +251,8 @@ func NewResetCompleteHandlerWithMiddleware(c ResetCompleteConfig, m []identityht
 			if now.IsZero() {
 				return s, identityhttp.ErrUnavailable
 			}
-			device, present, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.device, err = devices.Resolve(r.Context(), now, facts.TenantID(), facts.Origin(), device.Token())

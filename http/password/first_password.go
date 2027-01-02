@@ -196,11 +196,12 @@ func NewFirstPasswordHandlerWithMiddleware(c FirstPasswordConfig, middleware []i
 					return s, identityhttp.ErrInvalidInput
 				}
 			}
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.key = key
+			var present bool
 			s.bearer, present, err = decoder.Bearer(r, identityhttp.HeaderRequired)
 			if err != nil || !present {
 				return s, identityhttp.ErrInvalidInput

@@ -151,12 +151,12 @@ func NewRequiredPasswordChangeHandler(c RequiredPasswordChangeConfig) (http.Hand
 			if _, err = origin.Check(r); err != nil {
 				return a, failure{status: 403, code: "origin_denied"}
 			}
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return a, identityhttp.ErrInvalidInput
 			}
-			browser, present, err := decoder.CookieBearer(r, "__Host-identity_flow", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			browser, err := decoder.RequiredCookieBearer(r, "__Host-identity_flow")
+			if err != nil {
 				return a, identityhttp.ErrInvalidInput
 			}
 			wire, ok := requiredChangeProofHeader(r.Header)

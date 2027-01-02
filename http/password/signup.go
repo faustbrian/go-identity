@@ -209,8 +209,8 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			for name := range r.Header {
@@ -228,12 +228,12 @@ func newSignupHandlerLocalized(c SignupConfig, m []identityhttp.MiddlewareDescri
 			if _, err = origin.Check(r); err != nil {
 				return s, failure{status: 403, code: "origin_denied"}
 			}
-			bearer, present, err := decoder.CookieBearer(r, flow.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, flow.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			device, present, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.device, err = devices.Resolve(r.Context(), c.Now(), facts.TenantID(), facts.Origin(), device.Token())

@@ -188,15 +188,15 @@ func NewUsernameRenameHandlerWithMiddleware(c UsernameRenameConfig, m []identity
 				return s, failure{status: 403, code: "https_required"}
 			}
 			s.facts = facts
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, _, err = decoder.Bearer(r, identityhttp.HeaderForbidden); err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			bearer, present, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			if _, err = session.ParseToken(bearer.Token()); err != nil {

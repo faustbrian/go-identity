@@ -251,8 +251,8 @@ func newResetRequestHandler(c ResetRequestConfig, m []identityhttp.MiddlewareDes
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			for name := range r.Header {
@@ -274,8 +274,8 @@ func newResetRequestHandler(c ResetRequestConfig, m []identityhttp.MiddlewareDes
 			if now.IsZero() {
 				return s, identityhttp.ErrUnavailable
 			}
-			device, present, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !present {
+			device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			s.device, err = devices.Resolve(r.Context(), now, facts.TenantID(), facts.Origin(), device.Token())
