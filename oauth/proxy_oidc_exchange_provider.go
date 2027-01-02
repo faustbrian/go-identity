@@ -141,6 +141,7 @@ func (p *OIDCProxyExchange) disposeRefresh(ctx context.Context, token, secret []
 	if provider.config.ClientAuthentication == ClientSecretBasic {
 		request.SetBasicAuth(url.QueryEscape(provider.config.ClientID), url.QueryEscape(string(secret)))
 	}
+	cancellationCheckpoint(ctx, checkpointProxyRevokeSend)
 	if ctx.Err() != nil {
 		return failure(Unknown, ctx)
 	}

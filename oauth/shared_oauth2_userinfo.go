@@ -123,6 +123,7 @@ func (p *SharedOAuth2UserInfoProvider) Exchange(ctx context.Context, callback Qu
 		matched = subtle.ConstantTimeCompare(state, []byte(original.State)) == 1
 		return nil
 	})
+	cancellationCheckpoint(ctx, checkpointSharedStateBorrow)
 	if ctx.Err() != nil {
 		return ExchangeResult{}, failure(Unavailable, ctx)
 	}

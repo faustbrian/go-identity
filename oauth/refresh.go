@@ -208,6 +208,7 @@ func (p *OAuth2UserInfoProvider) refreshTokens(ctx context.Context, token, secre
 	if p.policy == OAuth2DiscordOAuthAppPolicy {
 		request.Header.Set("User-Agent", discordOAuthUserAgent)
 	}
+	cancellationCheckpoint(ctx, checkpointRefreshSend)
 	if ctx.Err() != nil {
 		return RefreshResult{}, failure(Unavailable, ctx)
 	}

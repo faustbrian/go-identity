@@ -63,6 +63,7 @@ func (p *OIDCProvider) VerifyFormPostIDToken(ctx context.Context, callback Callb
 		return ProviderIdentity{}, failure(Unknown, ctx)
 	}
 	var codeHash [sha256.Size / 2]byte
+	cancellationCheckpoint(ctx, checkpointFormPostCodeBorrow)
 	if err := input.Use(ctx, func(_ context.Context, code, _ []byte) error {
 		sum := sha256.Sum256(code)
 		copy(codeHash[:], sum[:len(codeHash)])
@@ -76,6 +77,7 @@ func (p *OIDCProvider) VerifyFormPostIDToken(ctx context.Context, callback Callb
 	}
 	var token []byte
 	defer func() { clear(token) }()
+	cancellationCheckpoint(ctx, checkpointFormPostTokenBorrow)
 	if err := callback.UseFormPostIDToken(ctx, func(_ context.Context, value []byte) error {
 		token = bytes.Clone(value)
 		return nil

@@ -378,6 +378,7 @@ func (p *OAuth2UserInfoProvider) exchangeUserInfo(ctx context.Context, code, ver
 	if p.policy == OAuth2DiscordOAuthAppPolicy {
 		r.Header.Set("User-Agent", discordOAuthUserAgent)
 	}
+	cancellationCheckpoint(ctx, checkpointOAuth2UserInfoSend)
 	if ctx.Err() != nil {
 		return ExchangeResult{}, failure(Unavailable, ctx)
 	}

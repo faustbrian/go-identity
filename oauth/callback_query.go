@@ -251,6 +251,7 @@ func parseQueryCallback(ctx context.Context, rawQuery string, profile ProviderPr
 	if issuerInvalid || !canonical32(string(values["state"])) || seen["code"] == seen["error"] {
 		return QueryCallback{}, failure(InvalidInput, ctx)
 	}
+	cancellationCheckpoint(ctx, checkpointCallbackParse)
 	if ctx.Err() != nil {
 		return QueryCallback{}, failure(Unavailable, ctx)
 	}

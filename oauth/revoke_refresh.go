@@ -147,6 +147,7 @@ func (p *OAuth2RefreshRevocationProvider) revoke(ctx context.Context, token, sec
 		// code exchange; RFC7009 section2.1 requires its client authentication.
 		request.SetBasicAuth(url.QueryEscape(provider.config.ClientID), url.QueryEscape(string(secret)))
 	}
+	cancellationCheckpoint(ctx, checkpointRevokeSend)
 	if ctx.Err() != nil {
 		return failure(Unavailable, ctx)
 	}

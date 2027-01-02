@@ -240,6 +240,7 @@ func (v *AppleCredentialVerifier) Verify(ctx context.Context, credential AppleCr
 	if hasAuthenticationTime {
 		authenticatedAt = principal.AuthenticatedAt()
 	}
+	cancellationCheckpoint(ctx, checkpointAppleVerified)
 	if ctx.Err() != nil {
 		return AppleCredentialIdentity{}, failure(Unavailable, ctx)
 	}

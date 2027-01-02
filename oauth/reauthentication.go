@@ -71,6 +71,7 @@ func (p *OIDCProvider) ReauthenticationExchange(ctx context.Context, input ident
 	if err != nil {
 		return ProviderIdentity{}, err
 	}
+	cancellationCheckpoint(ctx, checkpointReauthExchanged)
 	if bounded.Err() != nil {
 		return ProviderIdentity{}, failure(Unknown, bounded)
 	}

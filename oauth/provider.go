@@ -547,6 +547,7 @@ func (p *OIDCProvider) exchange(ctx context.Context, code, verifier, secret []by
 	if p.config.ClientAuthentication == ClientSecretBasic {
 		request.SetBasicAuth(url.QueryEscape(p.config.ClientID), url.QueryEscape(string(secret)))
 	}
+	cancellationCheckpoint(ctx, checkpointOIDCSend)
 	if ctx.Err() != nil {
 		return ExchangeResult{}, failure(Unavailable, ctx)
 	}
