@@ -164,7 +164,15 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			if r.Method != http.MethodPost {
 				return s, failure{status: 405, code: "method_not_allowed"}
 			}
-			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
+			// Each alternative request channel refuses on its own, so no
+			// check hides behind another.
+			if r.URL.RawQuery != "" {
+				return s, identityhttp.ErrInvalidInput
+			}
+			if r.URL.ForceQuery {
+				return s, identityhttp.ErrInvalidInput
+			}
+			if len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
 			key, err := decoder.RequiredIdempotencyKey(r)
@@ -382,6 +390,7 @@ func newUpgradeHandler(c UpgradeConfig, displayNameTransfer bool) (http.Handler,
 			}
 			original, _ := s.target.Session.Bindings()
 			issued, e := result.Session.Session.Bindings()
+			issued = issuedSessionStep(issued)
 			if e != nil || issued.UserID != original.UserID || issued.TenantID != original.TenantID || issued.Audience != c.Audience || issued.Remember != original.Remember || issued.Authentication != original.Authentication || issued.SessionID == original.SessionID || issued.FamilyID == original.FamilyID || result.Session.CommandID != out.Recovery.CommandID || result.Session.Replayed || result.Session.CommitOutcome != identity.CommitOutcomeCommitted {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
@@ -429,3 +438,9 @@ func nativeFailure(out identity.CommitOutcome, retry time.Duration, err error) f
 	}
 	return f
 }
+
+// issuedSessionStep runs on the bindings of a freshly issued upgrade
+// session before they are compared with the target. It returns them
+// unchanged in production; tests replace it to bend one field the session
+// constructor would only let change together with another.
+var issuedSessionStep = func(spec session.SessionSpec) session.SessionSpec { return spec }
