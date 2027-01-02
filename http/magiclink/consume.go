@@ -393,12 +393,13 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			cookie, csrf, sessionID, e := consumeDelivery(c, s, result)
+			delivered, e := consumeDelivery(c, s, result)
 			if e != nil || r.Context().Err() != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}
-			a.cookie, a.csrf = cookie, csrf
+			a.cookie, a.csrf = delivered.cookie, delivered.csrf
+			spec, meta := delivered.spec, delivered.meta
 			a.deliveryFresh = func() (fresh bool) {
 				// A middleware may delay the first response write after revelation.
 				// Recheck the original bounds without issuing or refreshing anything.
@@ -407,11 +408,6 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 						fresh = false
 					}
 				}()
-				spec, err := result.Session.Session.Bindings()
-				meta, metaErr := result.Session.Session.MagicLinkAuthentication().Bindings()
-				if err != nil || metaErr != nil {
-					return false
-				}
 				now, err := sessionDeadline(c, spec, meta)
 				if err != nil || !now.Before(meta.ValidUntil) {
 					return false
@@ -420,7 +416,7 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 				return err == nil
 			}
 			a.out.SignedIn = true
-			a.out.SessionID = sessionID
+			a.out.SessionID = string(spec.SessionID)
 			w.WriteHeader(200)
 			_ = json.NewEncoder(w).Encode(a.out)
 		},
@@ -431,13 +427,37 @@ func NewConsumeHandlerWithMiddleware(c ConsumeConfig, m []identityhttp.Middlewar
 	return &consumePipeline{pipeline: p}, nil
 }
 
-func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResult) (string, string, string, error) {
-	deny := func() (string, string, string, error) { return "", "", "", identityhttp.ErrUnavailable }
+// consumeDelivered is the credential delivery a fresh commit earns: the
+// cookie and synchronizer, with the session bindings and magic-link metadata
+// it validated, which the delivery freshness recheck reuses.
+type consumeDelivered struct {
+	cookie, csrf string
+	spec         session.SessionSpec
+	meta         session.MagicLinkAuthenticationSpec
+}
+
+// deliveryMetadataStep runs on a session's magic-link metadata before its
+// bindings are read. It returns the metadata unchanged in production; tests
+// replace it to prove metadata without bindings delivers nothing.
+var deliveryMetadataStep = func(m session.MagicLinkAuthentication) session.MagicLinkAuthentication { return m }
+
+// revealedCSRFStep runs between revealing the synchronizer and parsing it
+// before it enters X-CSRF-Token. It returns the wire unchanged in
+// production; tests replace it to prove a malformed wire is never sent.
+var revealedCSRFStep = func(wire string) string { return wire }
+
+// revealedWireStep runs between revealing an issued session token and
+// parsing that wire before it enters a cookie. It returns the wire unchanged
+// in production; tests replace it to prove a malformed wire is never set.
+var revealedWireStep = func(wire string) string { return wire }
+
+func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResult) (consumeDelivered, error) {
+	deny := func() (consumeDelivered, error) { return consumeDelivered{}, identityhttp.ErrUnavailable }
 	spec, e := out.Session.Session.Bindings()
 	if e != nil || spec.TenantID != s.request.TenantID || spec.UserID != s.rate.UserID || spec.Audience != c.Audience || spec.Authentication.Kind != session.AuthenticationMagicLink || out.Session.Cookie.Value != "" {
 		return deny()
 	}
-	meta, e := out.Session.Session.MagicLinkAuthentication().Bindings()
+	meta, e := deliveryMetadataStep(out.Session.Session.MagicLinkAuthentication()).Bindings()
 	csrfState, csrfErr := out.Session.Session.CSRFState().Bindings()
 	if e != nil {
 		return deny()
@@ -458,6 +478,7 @@ func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResul
 	if e != nil {
 		return deny()
 	}
+	csrf = revealedCSRFStep(csrf)
 	if _, e = session.ParseCSRFToken(csrf); e != nil {
 		return deny()
 	}
@@ -465,11 +486,12 @@ func consumeDelivery(c ConsumeConfig, s consumeState, out magiclink.ConsumeResul
 	if e != nil {
 		return deny()
 	}
+	wire = revealedWireStep(wire)
 	if _, e = session.ParseToken(wire); e != nil {
 		return deny()
 	}
 	attributes.Value = wire
-	return attributes.String(), csrf, string(spec.SessionID), nil
+	return consumeDelivered{cookie: attributes.String(), csrf: csrf, spec: spec, meta: meta}, nil
 }
 
 // sessionDeadline is the instant at which the handler judges a session the
