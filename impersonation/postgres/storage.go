@@ -247,7 +247,7 @@ func validStorageID(value string) bool {
 }
 
 func storageExactTime(value time.Time) bool {
-	return !value.IsZero() && value.Location() == time.UTC && value.Year() >= 1 && value.Year() <= 9999 && value.Nanosecond()%1000 == 0
+	return !value.IsZero() && value.Location() == time.UTC && value.UTC().Year() >= 1 && value.UTC().Year() <= 9999 && value.Nanosecond()%1000 == 0
 }
 
 func invalidStorageInput() error {
