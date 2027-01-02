@@ -59,6 +59,12 @@ func TestSigninCustodyDeliversOnlyALiveFreshTuple(t *testing.T) {
 		{"challenge after cancellation", func(a *signinAttempt, _ context.Context) { armChallenge(a, cancelled(), always) }, 200, 503, "", "", ""},
 		{"challenge without a freshness check", func(a *signinAttempt, ctx context.Context) { armChallenge(a, ctx, nil) }, 200, 503, "", "", ""},
 		{"stale challenge", func(a *signinAttempt, ctx context.Context) { armChallenge(a, ctx, never) }, 200, 503, "", "", ""},
+		{"challenge decided once", func(a *signinAttempt, ctx context.Context) {
+			// Freshness is judged once when the status is decided; expiry after
+			// that point must not re-evaluate and withdraw the armed proof.
+			calls := 0
+			armChallenge(a, ctx, func() bool { calls++; return calls == 1 })
+		}, 200, 200, "", "", proof},
 		{"proof without a required challenge", func(a *signinAttempt, ctx context.Context) {
 			a.ctx, a.challenge, a.deliveryFresh = ctx, proof, always
 		}, 200, 200, "", "", ""},

@@ -57,7 +57,7 @@ func TestSendMalformedBodyEndedMidDecodeIsUnavailable(t *testing.T) {
 	r = withSendBody(r.WithContext(ctx), `{"flowID":`)
 	// DecodeJSON refuses the malformed body with its own error; the request
 	// then ends before that error is classified, which must answer
-	// unavailable with unknown custody, not invalid.
+	// unavailable before any command exists, not invalid.
 	otphttp.OverrideDecodedStep(t, cancel)
 	h, err := otphttp.NewEmailSigninSendHandler(c)
 	if err != nil {
