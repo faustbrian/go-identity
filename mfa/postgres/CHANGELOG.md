@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `NewMFAFactorsPrivacyExportContributor` and
+  `NewMFAFactorsDevicesPrivacyExportContributor` select an identity/mfa
+  privacy export profile that exports every retained TOTP and OTP factor
+  and every retained security-key enrollment with its ID, kind, creation
+  time and label, and with the second, the trusted devices. The existing
+  TOTP-only and TOTP-and-device profiles export no OTP factors, security
+  keys or labels, and are unchanged. Recipients, secrets, credential IDs
+  and public keys are never selected.
+
 - `RequireOAuthDeviceSessionFactors` fences, in the issuer's device Work, the
   original TOTP, OTP or security-key factor of the password/MFA session
   behind a device grant: when it issues a device code, approves one, and when
