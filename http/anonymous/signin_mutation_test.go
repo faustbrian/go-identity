@@ -51,6 +51,9 @@ func TestSigninTransportRefusesEachURLAlternativeAlone(t *testing.T) {
 		c, owner, request := signinFixture(t)
 		r := request()
 		edit(r)
+		// Keep the request line consistent so only this route's own check
+		// can refuse the alternative.
+		r.RequestURI = r.URL.RequestURI()
 		got := serveSigninCoverage(t, c, r)
 		if got.status != 400 || got.out.Error != "invalid_request" || got.out.CommitOutcome != "none" || got.header.Get("Allow") != "" || owner.reads != 0 || owner.calls != 0 {
 			t.Fatal("a URL alternative reached signin work", name, got.status, got.out)

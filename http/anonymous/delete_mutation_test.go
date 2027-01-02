@@ -28,6 +28,9 @@ func TestDeletionTransportRefusesEachURLAlternativeAlone(t *testing.T) {
 		c, owner, _, request := deletionFixture(t)
 		r := request()
 		edit(r)
+		// Keep the request line consistent so only this route's own check
+		// can refuse the alternative.
+		r.RequestURI = r.URL.RequestURI()
 		got := serveDeletionCoverage(t, c, r)
 		if got.status != 400 || got.out.Error != "invalid_request" || got.out.CommitOutcome != "none" || owner.reads != 0 || owner.calls != 0 {
 			t.Fatal("a URL alternative reached deletion work", name, got.status, got.out)
