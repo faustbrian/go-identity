@@ -320,7 +320,7 @@ func breakGlassIssueReceiptMatches(s breakGlassIssueHTTPState, receipt identity.
 func breakGlassIssueExpiryValid(now, expiry time.Time) bool {
 	// Native issuance exposes whole-second UTC expiry but no issued-at field.
 	// Validate the available fixed-lifetime bound, never fabricate original time.
-	return !now.IsZero() && expiry.Location() == time.UTC && expiry.Year() <= 9999 && expiry.Nanosecond() == 0 && now.Before(expiry) && !expiry.After(now.Add(15*time.Minute))
+	return !now.IsZero() && expiry.Location() == time.UTC && expiry.UTC().Year() <= 9999 && expiry.Nanosecond() == 0 && now.Before(expiry) && !expiry.After(now.Add(15*time.Minute))
 }
 
 func breakGlassIssueOpaqueText(proof []byte) bool {

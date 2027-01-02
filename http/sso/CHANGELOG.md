@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - Break-glass consume refuses, with 503 `unavailable` before anything is
   consumed, an expiry whose UTC year falls outside 1 through 9999. Such an
   expiry passed in its own zone and then set both recovery cookies with a
