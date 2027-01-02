@@ -14,7 +14,8 @@ import (
 // no success body. Response custody is the unit boundary; the full native
 // delivery is proven by the callback flow test.
 func TestSigninCallbackEarlyCommitNeverClaimsAnUndeliveredSignin(t *testing.T) {
-	for _, write := range []deliverytest.Write{deliverytest.Flush, deliverytest.Stream, deliverytest.FlushError} {
+	for _, tc := range earlyWriteCases {
+		write := tc.write
 		owner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			delivery := r.Context().Value(signinDeliveryKey{}).(*signinDelivery)
 			delivery.redirect = "https://tenant.example/ok"
@@ -28,7 +29,7 @@ func TestSigninCallbackEarlyCommitNeverClaimsAnUndeliveredSignin(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		h.ServeHTTP(w, r)
+		h.ServeHTTP(tc.writer(w), r)
 		committed := w.Result()
 		delivered := committed.StatusCode == http.StatusSeeOther && committed.Header.Get("Location") == "https://tenant.example/ok" && len(committed.Cookies()) == 2
 		if !delivered && (len(committed.Cookies()) != 0 || committed.Header.Get("Location") != "" || strings.Contains(w.Body.String(), "signed")) {
