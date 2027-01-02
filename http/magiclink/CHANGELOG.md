@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The magic link request guard also hooks `FlushError`, so a flush
+  through `http.ResponseController` behind a writer with `FlushError` but
+  no `http.Flusher` no longer commits planted credential headers.
+
 - Magic-link consumption never claims a sign-in it did not deliver. A
   flush by operation middleware before any status no longer commits a
   200, so the fresh sign-in is delivered in full. After a real early
