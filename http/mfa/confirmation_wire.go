@@ -83,7 +83,7 @@ func selectedBaseVerifyWire(c FeatureConfig) *identityhttp.WireOperation {
 		definition["description"] = definition["description"].(string) + " Verified-phone/password completion requires singleton X-MFA-Variant: phone-password, the X-MFA-Token continuation from phone password signin and its exact original browser. It never becomes a default or accepts email, username or SMS-code provenance."
 	}
 	if c.OAuthTOTPVerify != nil {
-		definition["description"] = definition["description"].(string) + " OAuth/TOTP completion requires singleton X-MFA-Variant: oauth, the X-MFA-Token continuation from an OAuth signin that required MFA and its exact original browser. After a redirect or form-post OAuth signin that bearer is instead in the __Secure-identity_mfa_handoff cookie (Path=/v1/mfa): omit token; a sign-in clears the cookie, and a body token beside the cookie is refused. It never becomes a default or accepts password, email, passkey or phone provenance."
+		definition["description"] = definition["description"].(string) + " OAuth/TOTP completion requires singleton X-MFA-Variant: oauth, the X-MFA-Token continuation from an OAuth signin that required MFA and its exact original browser. After a redirect or form-post OAuth signin that bearer is instead in the __Secure-identity_mfa_handoff cookie (Path=/v1/mfa): omit token; every answer clears the cookie, and a body token beside the cookie is refused. It never becomes a default or accepts password, email, passkey or phone provenance."
 	}
 	var variants []string
 	if c.EnrollmentConfirmation != nil {

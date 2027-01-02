@@ -52,17 +52,17 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if a.trustedCookie != "" {
 				c = append(c, a.trustedCookie)
 			}
-			if a.clearHandoff {
-				// The continuation is spent: the OAuth MFA handoff cookie
-				// that carried its bearer goes with the sign-in.
-				c = append(c, oauthMFAHandoffClearing)
-			}
 		}
 		if len(c) != 0 && c[0] != "" && s != "" {
 			for _, cookie := range c {
 				w.Header().Add("Set-Cookie", cookie)
 			}
 			w.Header().Set("X-CSRF-Token", s)
+		}
+		if a.clearHandoff {
+			// Every answer to a handoff-cookie request spends the cookie,
+			// refusals included, so its bearer is never presented twice.
+			w.Header().Add("Set-Cookie", oauthMFAHandoffClearing)
 		}
 	}
 	commit := func(status int) {
@@ -98,7 +98,11 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		protect()
 		committing = false
 		if !committed {
-			cookies = append([]string(nil), w.Header().Values("Set-Cookie")...)
+			for _, cookie := range w.Header().Values("Set-Cookie") {
+				if cookie != oauthMFAHandoffClearing {
+					cookies = append(cookies, cookie)
+				}
+			}
 			csrf = w.Header().Get("X-CSRF-Token")
 			committed = true
 		}

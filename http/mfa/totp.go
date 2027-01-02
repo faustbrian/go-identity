@@ -116,8 +116,8 @@ type attempt struct {
 	csrfCookie                  string
 	trustedDelivery             func() (string, error)
 	fresh                       func() bool
-	// clearHandoff clears the OAuth MFA handoff cookie with a sign-in whose
-	// bearer it carried.
+	// clearHandoff clears the OAuth MFA handoff cookie on every answer to a
+	// request whose bearer it carried.
 	clearHandoff bool
 }
 type input struct {
@@ -288,6 +288,19 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			if r.Method != http.MethodPost {
 				return s, rejection{status: 405, code: "method_not_allowed"}
 			}
+			// Only the OAuth arm reads the handoff cookie a redirect or
+			// form-post OAuth signin set, and every answer it gives to such a
+			// request clears it, refusals included. Every other arm ignores
+			// and keeps it. The request still passes every check the body
+			// path does: exact Origin, the original flow and device cookies.
+			var fromCookie bool
+			var handoffWire string
+			if c.OAuthPrimary {
+				if handoff, err := r.Cookie(oauthMFAHandoffCookie); err == nil && handoff != nil {
+					fromCookie, handoffWire = true, handoff.Value
+					current(r).clearHandoff = true
+				}
+			}
 			if r.URL.RawQuery != "" || r.URL.ForceQuery || len(r.Trailer) != 0 {
 				return s, identityhttp.ErrInvalidInput
 			}
@@ -343,8 +356,6 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			// An OAuth primary's redirect or form-post callback handed the
 			// bearer over in the handoff cookie instead of the body: the body
 			// then omits token, and both at once are refused.
-			handoff, handoffErr := r.Cookie(oauthMFAHandoffCookie)
-			fromCookie := c.OAuthPrimary && handoffErr == nil && handoff != nil
 			if _, ok := body["token"]; ok && fromCookie {
 				return s, identityhttp.ErrInvalidInput
 			}
@@ -371,8 +382,7 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			}
 			if fromCookie {
 				delete(members, "token")
-				wire = handoff.Value
-				current(r).clearHandoff = true
+				wire = handoffWire
 			}
 			for name, dst := range members {
 				raw, ok := body[name]

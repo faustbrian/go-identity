@@ -6,8 +6,9 @@
   otp-verify and recovery-use) take the continuation bearer from the
   `__Secure-identity_mfa_handoff` cookie when the body omits `token`, as a
   redirect or form-post OAuth signin hands it over, and clear that cookie
-  with the sign-in. A body token beside the cookie is refused, and other
-  arms never read it.
+  on every answer, refusals included. Such a request passes every check
+  the body path does. A body token beside the cookie is refused, and other
+  arms neither read nor clear it.
 
 - The security-key step-up arms accept `identity.mfa.disable`, which names
   in `factorID`, like `identity.mfa.factor-update`, the one confirmed key

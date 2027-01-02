@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	identity "github.com/faustbrian/go-identity"
 	identityhttp "github.com/faustbrian/go-identity/http"
 	"github.com/faustbrian/go-identity/mfa"
 	"github.com/faustbrian/go-identity/session"
@@ -295,13 +296,50 @@ func TestOAuthRecoveryArmTakesTheHandoffCookieBearer(t *testing.T) {
 	if w.Code != 200 || owner.calls != 1 || !cleared {
 		t.Fatal("the handoff cookie bearer did not complete and clear", w.Code, owner.calls, w.Header().Values("Set-Cookie"))
 	}
+	clears := func(w *httptest.ResponseRecorder) bool {
+		for _, set := range w.Header().Values("Set-Cookie") {
+			if strings.HasPrefix(set, oauthMFAHandoffCookie+"=;") && strings.Contains(set, "Path=/v1/mfa") && strings.Contains(set, "Max-Age=0") {
+				return true
+			}
+		}
+		return false
+	}
+	// A replayed cookie after the sign-in spent the continuation gets no
+	// session, and its refusal clears the cookie again.
+	owner.result = func(mfa.RecoveryUseRequest) (mfa.RecoveryUseResult, error) {
+		return mfa.RecoveryUseResult{}, identity.ForbiddenError{}
+	}
+	r = recoveryRequest(t, c, cookieBody, device, "oauth")
+	r.AddCookie(cookie)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	for _, set := range w.Header().Values("Set-Cookie") {
+		if !strings.HasPrefix(set, oauthMFAHandoffCookie+"=;") {
+			t.Fatal("a replayed handoff cookie got a session cookie", set)
+		}
+	}
+	if w.Code == 200 || w.Header().Get("X-CSRF-Token") != "" || !clears(w) {
+		t.Fatal("a replayed handoff cookie was answered or kept", w.Code)
+	}
+	// A body token and the cookie together are refused outright, with no
+	// precedence, before the native owner, and the cookie is cleared.
+	calls := owner.calls
 	both, bothCookie := handoff(t, c, body, true)
 	r = recoveryRequest(t, c, both, device, "oauth")
 	r.AddCookie(bothCookie)
 	w = httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	if w.Code != 400 || owner.calls != 1 {
-		t.Fatal("a body token beside the handoff cookie was accepted", w.Code)
+	if w.Code != 400 || owner.calls != calls || !clears(w) {
+		t.Fatal("a body token beside the handoff cookie was accepted or kept", w.Code)
+	}
+	// A foreign Origin is refused like the body path, and still clears.
+	r = recoveryRequest(t, c, cookieBody, device, "oauth")
+	r.Header.Set("Origin", "https://evil.example")
+	r.AddCookie(cookie)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code == 200 || owner.calls != calls || !clears(w) {
+		t.Fatal("a cross-site handoff-cookie request reached the owner or kept the cookie", w.Code)
 	}
 	password, _, passwordBody, passwordDevice := oauthRecoveryFixture(t)
 	password.PasswordPrimary = true
@@ -314,7 +352,7 @@ func TestOAuthRecoveryArmTakesTheHandoffCookieBearer(t *testing.T) {
 	r.AddCookie(passwordCookie)
 	w = httptest.NewRecorder()
 	ph.ServeHTTP(w, r)
-	if w.Code != 400 {
-		t.Fatal("a non-OAuth arm took the handoff cookie bearer", w.Code)
+	if w.Code != 400 || clears(w) {
+		t.Fatal("a non-OAuth arm took or cleared the handoff cookie", w.Code)
 	}
 }
