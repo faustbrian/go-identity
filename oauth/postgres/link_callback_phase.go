@@ -57,10 +57,10 @@ func (s *LinkService) requireCallbackTransaction(ctx context.Context, q interfac
  AND operation='identity.account.link-start' AND preauth_id IS NULL
  AND session_id=$5 AND session_version=$6::numeric AND provider_id=$7
  AND configuration_version=$8::numeric AND issuer=$9 AND client_id=$10
- AND redirect_uri=$11 AND response_mode='query' AND state_key_version=$12
+ AND redirect_uri=$11 AND state_key_version=$12
  AND state_digest=$13 AND pkce_key_version=$14 AND pkce_commitment=$15
  AND issued_at=$16 AND expires_at=$17 AND version=1 AND secrets_erased_at IS NULL
- AND pkce_ciphertext IS NOT NULL AND state_proof_ciphertext IS NOT NULL FOR UPDATE`, string(b.TenantID), b.RecordID, id, string(b.UserID), original.SessionID, original.Version, p.ID, p.Version, p.Issuer, p.ClientID, p.RedirectURI, flow.binding.StateKeyVersion, flow.binding.StateDigest[:], flow.binding.PKCEKeyVersion, flow.binding.PKCECommitment[:], flow.binding.IssuedAt, flow.binding.ExpiresAt)
+ AND pkce_ciphertext IS NOT NULL AND state_proof_ciphertext IS NOT NULL`+linkResponseModePredicate(p)+` FOR UPDATE`, string(b.TenantID), b.RecordID, id, string(b.UserID), original.SessionID, original.Version, p.ID, p.Version, p.Issuer, p.ClientID, p.RedirectURI, flow.binding.StateKeyVersion, flow.binding.StateDigest[:], flow.binding.PKCEKeyVersion, flow.binding.PKCECommitment[:], flow.binding.IssuedAt, flow.binding.ExpiresAt)
 	if err != nil {
 		return err
 	}

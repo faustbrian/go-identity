@@ -264,7 +264,7 @@ func (p *rpLinkPhase) eraseExchangeSecrets(ctx context.Context, w interface {
 	}
 	n, err := w.Exec(ctx, `UPDATE `+rpQuotedSchema(p.service.config().Schema)+`.transactions
  SET pkce_ciphertext=NULL,state_proof_ciphertext=NULL,secrets_erased_at=clock_timestamp(),version=2
- `+retainedLinkTransactionPredicate, args...)
+ `+retainedLinkTransactionPredicate+linkResponseModePredicate(p.flow.binding.Provider), args...)
 	if err != nil {
 		return err
 	}
@@ -310,7 +310,7 @@ func (p *rpLinkPhase) RecoverParticipant(ctx context.Context, w kernel.RecoveryW
 		if err != nil {
 			return kernel.RecoveryUnknown, err
 		}
-		original, err := w.Query(ctx, `SELECT transaction_id FROM `+rpQuotedSchema(p.service.config().Schema)+`.transactions `+retainedLinkTransactionPredicate, args...)
+		original, err := w.Query(ctx, `SELECT transaction_id FROM `+rpQuotedSchema(p.service.config().Schema)+`.transactions `+retainedLinkTransactionPredicate+linkResponseModePredicate(p.flow.binding.Provider), args...)
 		if err != nil {
 			return kernel.RecoveryUnknown, err
 		}
@@ -347,10 +347,21 @@ const retainedLinkTransactionPredicate = `WHERE tenant_id=$1 AND transaction_id=
  AND operation='identity.account.link-start' AND preauth_id IS NULL
  AND session_id=$5 AND session_version=$6::numeric AND provider_id=$7
  AND configuration_version=$8::numeric AND issuer=$9 AND client_id=$10
- AND redirect_uri=$11 AND response_mode='query' AND state_key_version=$12
+ AND redirect_uri=$11 AND state_key_version=$12
  AND state_digest=$13 AND pkce_key_version=$14 AND pkce_commitment=$15
  AND issued_at=$16 AND expires_at=$17 AND version=1 AND secrets_erased_at IS NULL
  AND pkce_ciphertext IS NOT NULL AND state_proof_ciphertext IS NOT NULL`
+
+// linkResponseModePredicate selects a link transaction's stored response
+// mode. A form_post link is usable only after its one-use receipt; the
+// receipt column exists only where form_post linking is installed, so a
+// query link never names it.
+func linkResponseModePredicate(profile oauth.ProviderProfile) string {
+	if profile.ResponseMode == "form_post" {
+		return " AND response_mode='form_post' AND form_post_received_at IS NOT NULL"
+	}
+	return " AND response_mode='query'"
+}
 
 func (p *rpLinkPhase) retainedTransactionArguments() ([]any, error) {
 	b, profile := p.flow.binding.Input.binding(), p.flow.binding.Provider
