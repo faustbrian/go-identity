@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- `HTTPSocialOAuthConfiguration.FormPost` with `LinkStart` and `Callback`
+  links accounts of a form_post provider: link-start issues the
+  frontchannel correlation, the form-post callback seals the link
+  transaction's form into a one-minute result cookie, and GET
+  /v1/oauth/callback completes the link for the starting session. The
+  catalog adds the `identity_social_form_post_link` and
+  `identity_social_form_post_link_receipt` histories; apply them before
+  serving form_post link starts.
+
 - Breaking: readiness now also guards identity_request_key_expiry_guard and
   identity_request_key_expiry_truncate (organization kernel) and
   request_key_mapping_preparation_insert_guard (request preparation
