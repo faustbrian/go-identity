@@ -245,7 +245,7 @@ func rpVerifierBytes(value []byte) bool {
 	return true
 }
 func rpUTCTime(t time.Time) bool {
-	return !t.IsZero() && t.Location() == time.UTC && t.Unix() > 0 && t.Year() <= 9999
+	return !t.IsZero() && t.Location() == time.UTC && t.Unix() > 0 && t.UTC().Year() <= 9999
 }
 func rpVerifierLifetime(issued, expires time.Time) bool {
 	return rpUTCTime(issued) && rpUTCTime(expires) && expires.After(issued) && expires.Sub(issued) <= 10*time.Minute
