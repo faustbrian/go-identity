@@ -52,6 +52,11 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if a.trustedCookie != "" {
 				c = append(c, a.trustedCookie)
 			}
+			if a.clearHandoff {
+				// The continuation is spent: the OAuth MFA handoff cookie
+				// that carried its bearer goes with the sign-in.
+				c = append(c, oauthMFAHandoffClearing)
+			}
 		}
 		if len(c) != 0 && c[0] != "" && s != "" {
 			for _, cookie := range c {
@@ -144,3 +149,10 @@ func (p *responsePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	})
 	p.pipeline.ServeHTTP(writer, r)
 }
+
+// oauthMFAHandoffCookie is http/oauth's MFAHandoffCookie: a redirect or
+// form-post OAuth signin's MFA challenge bearer, scoped to these routes.
+const oauthMFAHandoffCookie = "__Secure-identity_mfa_handoff"
+
+// oauthMFAHandoffClearing expires that cookie at its exact scope.
+const oauthMFAHandoffClearing = oauthMFAHandoffCookie + "=; Path=/v1/mfa; Max-Age=0; HttpOnly; Secure; SameSite=Lax"

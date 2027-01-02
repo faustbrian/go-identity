@@ -116,6 +116,9 @@ type attempt struct {
 	csrfCookie                  string
 	trustedDelivery             func() (string, error)
 	fresh                       func() bool
+	// clearHandoff clears the OAuth MFA handoff cookie with a sign-in whose
+	// bearer it carried.
+	clearHandoff bool
 }
 type input struct {
 	request  mfa.TotpVerifyRequest
@@ -337,6 +340,17 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			} else if otp || key {
 				fields = 7
 			}
+			// An OAuth primary's redirect or form-post callback handed the
+			// bearer over in the handoff cookie instead of the body: the body
+			// then omits token, and both at once are refused.
+			handoff, handoffErr := r.Cookie(oauthMFAHandoffCookie)
+			fromCookie := c.OAuthPrimary && handoffErr == nil
+			if _, ok := body["token"]; ok && fromCookie {
+				return s, identityhttp.ErrInvalidInput
+			}
+			if fromCookie {
+				fields--
+			}
 			if err != nil || len(body) != fields {
 				return s, identityhttp.ErrInvalidInput
 			}
@@ -354,6 +368,11 @@ func newNativeCompletionHandler(c TOTPVerifyConfig, recoveryService RecoveryUseS
 			} else if key {
 				// code carries the ceremony ID; the assertion is the credential object.
 				members = map[string]*string{"commandID": &command, "preAuthID": &flow, "continuationID": &child, "token": &wire, "ceremonyID": &code, "callbackURL": &callback}
+			}
+			if fromCookie {
+				delete(members, "token")
+				wire = handoff.Value
+				current(r).clearHandoff = true
 			}
 			for name, dst := range members {
 				raw, ok := body[name]

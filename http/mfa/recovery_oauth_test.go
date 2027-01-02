@@ -243,3 +243,78 @@ func TestOAuthDispatchRoutesBindRouterMiddleware(t *testing.T) {
 		t.Fatal("router middleware did not run on the OAuth recovery arm", hooks, owner.calls)
 	}
 }
+
+// After a redirect or form-post OAuth signin the bearer arrives in the
+// handoff cookie: the OAuth arm completes with the body token omitted and
+// clears the cookie with the sign-in; a body token beside the cookie, or the
+// cookie on a non-OAuth arm, is refused before the native owner.
+func TestOAuthRecoveryArmTakesTheHandoffCookieBearer(t *testing.T) {
+	handoff := func(t *testing.T, c RecoveryUseConfig, body string, keepToken bool) (string, *http.Cookie) {
+		t.Helper()
+		var values map[string]any
+		if err := json.Unmarshal([]byte(body), &values); err != nil {
+			t.Fatal(err)
+		}
+		token, _ := values["token"].(string)
+		if !keepToken {
+			delete(values, "token")
+		}
+		encoded, _ := json.Marshal(values)
+		return string(encoded), &http.Cookie{Name: oauthMFAHandoffCookie, Value: token}
+	}
+	c, owner, body, device := oauthRecoveryFixture(t)
+	owner.result = func(r mfa.RecoveryUseRequest) (mfa.RecoveryUseResult, error) {
+		issued := issuance(t, TOTPVerifyConfig{OAuthPrimary: true, Now: c.Now, Audience: c.Audience, SessionCookie: c.SessionCookie}, mfa.TotpVerifyRequest{TenantID: r.TenantID, CommandID: r.CommandID, ChallengeID: mfa.ChallengeID(r.ContinuationID), FactorID: "BAQEBAQEBAQEBAQEBAQEBA"})
+		factor, _ := issued.Session.Session.MFAAuthentication().Bindings()
+		factor.Method, factor.RecoverySetID, factor.RecoverySetVersion = "recovery-code", "BQUFBQUFBQUFBQUFBQUFBQ", 1
+		metadata, err := session.NewMFAAuthentication(factor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		spec, _ := issued.Session.Session.Bindings()
+		record, err := session.NewSessionWithOAuthMFAAndCSRF(spec, metadata, issued.Session.Session.CSRFState())
+		if err != nil {
+			t.Fatal(err)
+		}
+		issued.Session.Session = record
+		return mfa.RecoveryUseResult{Outcome: issued.Outcome, Session: issued.Session, CSRFToken: issued.CSRFToken}, nil
+	}
+	h, err := newRecoveryUseHandler(c, true, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookieBody, cookie := handoff(t, c, body, false)
+	r := recoveryRequest(t, c, cookieBody, device, "oauth")
+	r.AddCookie(cookie)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	cleared := false
+	for _, set := range w.Header().Values("Set-Cookie") {
+		cleared = cleared || strings.HasPrefix(set, oauthMFAHandoffCookie+"=;") && strings.Contains(set, "Path=/v1/mfa") && strings.Contains(set, "Max-Age=0")
+	}
+	if w.Code != 200 || owner.calls != 1 || !cleared {
+		t.Fatal("the handoff cookie bearer did not complete and clear", w.Code, owner.calls, w.Header().Values("Set-Cookie"))
+	}
+	both, bothCookie := handoff(t, c, body, true)
+	r = recoveryRequest(t, c, both, device, "oauth")
+	r.AddCookie(bothCookie)
+	w = httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != 400 || owner.calls != 1 {
+		t.Fatal("a body token beside the handoff cookie was accepted", w.Code)
+	}
+	password, _, passwordBody, passwordDevice := oauthRecoveryFixture(t)
+	password.PasswordPrimary = true
+	ph, err := newRecoveryUseHandler(password, false, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	omitted, passwordCookie := handoff(t, password, passwordBody, false)
+	r = recoveryRequest(t, password, omitted, passwordDevice)
+	r.AddCookie(passwordCookie)
+	w = httptest.NewRecorder()
+	ph.ServeHTTP(w, r)
+	if w.Code != 400 {
+		t.Fatal("a non-OAuth arm took the handoff cookie bearer", w.Code)
+	}
+}

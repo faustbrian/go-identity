@@ -165,7 +165,7 @@ func withOAuthVariantWire(w *identityhttp.WireOperation, required bool, kind str
 		return nil, identityhttp.ErrInvalidInput
 	}
 	description, _ := definition["description"].(string)
-	definition["description"] = description + " " + kind + " completion requires singleton X-MFA-Variant: oauth and the exact original browser of an OAuth signin that required MFA; send that signin's X-MFA-Token response header value as the body token and its challengeID as continuationID. It never becomes a default or accepts password, email, passkey or phone provenance."
+	definition["description"] = description + " " + kind + " completion requires singleton X-MFA-Variant: oauth and the exact original browser of an OAuth signin that required MFA; send that signin's X-MFA-Token response header value as the body token and its challengeID as continuationID. After a redirect or form-post OAuth signin the bearer is instead in the __Secure-identity_mfa_handoff cookie (Path=/v1/mfa): omit token and send the redirect's challengeID; a sign-in clears the cookie, and a body token beside the cookie is refused. It never becomes a default or accepts password, email, passkey or phone provenance."
 	parameters, _ := definition["parameters"].([]any)
 	found := false
 	for _, value := range parameters {

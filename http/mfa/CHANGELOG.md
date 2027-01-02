@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The oauth completion arms (`X-MFA-Variant: oauth` on totp-verify,
+  otp-verify and recovery-use) take the continuation bearer from the
+  `__Secure-identity_mfa_handoff` cookie when the body omits `token`, as a
+  redirect or form-post OAuth signin hands it over, and clear that cookie
+  with the sign-in. A body token beside the cookie is refused, and other
+  arms never read it.
+
 - The security-key step-up arms accept `identity.mfa.disable`, which names
   in `factorID`, like `identity.mfa.factor-update`, the one confirmed key
   the proof may disable. `Purposes` may now select up to six purposes, and
