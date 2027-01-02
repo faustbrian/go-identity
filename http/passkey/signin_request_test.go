@@ -23,6 +23,15 @@ type scriptedSignin struct {
 	deniedSignin
 	options *passkey.KeyedAssertionOptionsResult
 	source  *passkey.CeremonyRateSource
+	signin  *passkey.SigninResult
+}
+
+func (s *scriptedSignin) Signin(ctx context.Context, r passkey.SigninCompletion) (passkey.SigninResult, error) {
+	if s.signin == nil {
+		return s.deniedSignin.Signin(ctx, r)
+	}
+	s.completions++
+	return *s.signin, nil
 }
 
 func (s *scriptedSignin) KeyedAuthenticationOptions(ctx context.Context, r passkey.KeyedSigninOptionsRequest) (passkey.KeyedAssertionOptionsResult, error) {

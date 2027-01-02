@@ -43,6 +43,15 @@ type scriptedSignup struct {
 	options   *passkey.KeyedRegistrationOptionsResult
 	err       error
 	sourceErr error
+	signup    *passkey.SignupResult
+}
+
+func (s *scriptedSignup) Signup(ctx context.Context, r passkey.SignupCompletion) (passkey.SignupResult, error) {
+	if s.signup == nil {
+		return s.deniedSignup.Signup(ctx, r)
+	}
+	s.completions++
+	return *s.signup, nil
 }
 
 func (s *scriptedSignup) SignupRateSource(ctx context.Context, r passkey.SignupCeremonyRateRequest) (passkey.CeremonyRateSource, error) {

@@ -16,6 +16,7 @@ import (
 const deliveredCommand = identity.CommandID("AAAAAAAAAAAAAAAAAAAAAw")
 
 type issuedSessionSpec struct {
+	command identity.CommandID
 	proof   auth.Proof
 	tenant  identity.TenantID
 	issued  time.Time
@@ -42,6 +43,7 @@ func passkeyIssue(t *testing.T, policy session.CookiePolicy, now time.Time, muta
 		issued:  now.Add(-time.Second),
 		csrfFor: session.CSRFBinding{TenantID: "tenant-a", SessionID: "session-a", SessionVersion: 1},
 	}
+	spec.command = deliveredCommand
 	if mutate != nil {
 		mutate(&spec)
 	}
@@ -71,7 +73,7 @@ func passkeyIssue(t *testing.T, policy session.CookiePolicy, now time.Time, muta
 	if err != nil {
 		t.Fatal(err)
 	}
-	return session.IssueResult{CommandID: deliveredCommand, CommitOutcome: identity.CommitOutcomeCommitted, Session: record, Token: token, Cookie: cookie}, csrf
+	return session.IssueResult{CommandID: spec.command, CommitOutcome: identity.CommitOutcomeCommitted, Session: record, Token: token, Cookie: cookie}, csrf
 }
 
 func deliverForTest(t *testing.T, policy session.CookiePolicy, now time.Time, issued session.IssueResult, csrf session.CSRFToken, signup bool) (*httptest.ResponseRecorder, *delivery) {
