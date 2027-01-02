@@ -225,13 +225,9 @@ func (h profileUpdateHandler) decode(r *http.Request) (session.ProfileUpdateRequ
 			updates = append(updates, update)
 		}
 	}
-	credentialToken, err := session.ParseToken(bearer.Token())
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(bearer.Token()))
+	if !ok {
 		return input, empty, identityhttp.ErrInvalidInput
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, credentialToken)
-	if err != nil {
-		return input, empty, err
 	}
 	return session.ProfileUpdateRequest{TenantID: facts.TenantID(), Credential: credential, CSRF: token, CommandID: command, ExpectedVersion: version, Name: name, Image: image, AdditionalFields: updates}, facts, nil
 }

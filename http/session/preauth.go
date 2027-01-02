@@ -597,12 +597,8 @@ func newPreAuthHandler(c PreAuthConfig, middleware []identityhttp.MiddlewareDesc
 				return
 			}
 			out.Cookie.MaxAge = int(min(int64(out.Cookie.MaxAge), int64(remaining)))
-			wire, err := out.Token.Reveal()
+			wire, err := revealedSessionWire(out.Token)
 			if err != nil || r.Context().Err() != nil {
-				reject(w, r, identityhttp.ErrUnavailable)
-				return
-			}
-			if _, err = session.ParseToken(wire); err != nil {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}

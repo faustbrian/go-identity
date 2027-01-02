@@ -138,12 +138,8 @@ func decodePrivacyExportCancel(r *http.Request, origin identityhttp.Origin, cook
 	if !present {
 		return in, session.ErrUnauthenticated
 	}
-	token, err := session.ParseToken(wire.Token())
-	if err != nil {
-		return in, identityhttp.ErrInvalidInput
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(wire.Token()))
+	if !ok {
 		return in, identityhttp.ErrInvalidInput
 	}
 	proof, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)

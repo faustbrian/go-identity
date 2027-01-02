@@ -218,12 +218,8 @@ func decodeBearerAuthorize(r *http.Request, c BearerAuthorizeConfig, network *id
 	if !present {
 		return zero, getFailure{status: 403, code: "issuance_denied"}
 	}
-	token, err := session.ParseToken(wire.Token())
-	if err != nil {
-		return zero, identityhttp.ErrInvalidInput
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(wire.Token()))
+	if !ok {
 		return zero, identityhttp.ErrInvalidInput
 	}
 	synchronizer, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)

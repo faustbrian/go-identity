@@ -330,12 +330,8 @@ func decodeDeletionCredentials(r *http.Request, path string, origin identityhttp
 	if !present {
 		return facts, source, wire, token, session.ErrUnauthenticated
 	}
-	parsed, err := session.ParseToken(wire.Token())
-	if err != nil {
-		return facts, source, wire, token, identityhttp.ErrInvalidInput
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, parsed)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(wire.Token()))
+	if !ok {
 		return facts, source, wire, token, identityhttp.ErrInvalidInput
 	}
 	token, _, err = identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)

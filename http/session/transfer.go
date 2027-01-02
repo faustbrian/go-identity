@@ -99,8 +99,10 @@ type transferIngress struct {
 	flow   identity.PreAuthTransactionID
 	key    identity.IdempotencyKey
 	cookie session.Token
-	csrf   session.CSRFToken
-	proof  capability.Proof
+	// credential is the cookie credential built from cookie at decode.
+	credential session.Credential
+	csrf       session.CSRFToken
+	proof      capability.Proof
 }
 
 type transferResponse struct {
@@ -236,10 +238,11 @@ func decodeTransfer(r *http.Request, network *identityhttp.NetworkResolver, deco
 		return in, getFailure{status: http.StatusUnauthorized, code: "transfer_denied"}
 	}
 	token, err := session.ParseToken(wire.Token())
-	if err != nil {
+	credential, ok := cookieCredential(token, err)
+	if !ok {
 		return in, identityhttp.ErrInvalidInput
 	}
-	in = transferIngress{facts: facts, key: key, cookie: token}
+	in = transferIngress{facts: facts, key: key, cookie: token, credential: credential}
 	var flow string
 	if generate {
 		body, err := identityhttp.DecodeJSON[struct {
@@ -288,12 +291,7 @@ func handleTransfer(w http.ResponseWriter, ctx context.Context, in transferIngre
 		cons    TransferConsumption
 	)
 	if generate {
-		credential, e := session.NewCredential(session.CredentialCookie, in.cookie)
-		if e != nil {
-			sendTransferFailure(w, e)
-			return
-		}
-		gen, err = c.Generate(ctx, TransferGenerateInput{Source: session.GetRequest{TenantID: in.facts.TenantID(), Credential: credential}, CSRF: in.csrf, FlowID: in.flow, RequestKey: in.key, Origin: in.facts.Origin(), Network: in.facts.ClientIP()})
+		gen, err = c.Generate(ctx, TransferGenerateInput{Source: session.GetRequest{TenantID: in.facts.TenantID(), Credential: in.credential}, CSRF: in.csrf, FlowID: in.flow, RequestKey: in.key, Origin: in.facts.Origin(), Network: in.facts.ClientIP()})
 		receipt, replay = gen.Receipt, gen.Replayed
 	} else {
 		cons, err = c.Consume(ctx, TransferConsumeInput{TenantID: in.facts.TenantID(), FlowID: in.flow, Cookie: in.cookie, Proof: in.proof, RequestKey: in.key, Origin: in.facts.Origin(), Network: in.facts.ClientIP()})

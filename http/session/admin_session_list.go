@@ -248,12 +248,8 @@ func (h adminSessionListHandler) decode(r *http.Request) (session.AdminSessionLi
 	if !present {
 		return empty, noFacts, identity.ForbiddenError{}
 	}
-	token, err := session.ParseToken(bearer.Token())
-	if err != nil {
-		return empty, noFacts, identityhttp.DecodeError{}
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(bearer.Token()))
+	if !ok {
 		return empty, noFacts, identityhttp.DecodeError{}
 	}
 	return session.AdminSessionListRequest{TenantID: facts.TenantID(), Credential: credential, TargetSubjectID: identity.SubjectID(query.Get("targetSubjectID")), Cursor: cursor, Limit: uint16(limit)}, facts, nil

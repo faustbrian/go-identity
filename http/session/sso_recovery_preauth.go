@@ -150,11 +150,8 @@ func handleSSORecoveryPreAuth(w http.ResponseWriter, r *http.Request, a *preAuth
 		if ctx == nil || ctx.Err() != nil || r.Context().Err() != nil || remaining < 1 || out.Flow.CheckSSORecovery(current, binding, spec.Scope, spec.Transaction.Cookie) != nil || !ssoRecoveryPreAuthCookieMatches(actual, current, binding.ExpiresAt) {
 			return identityhttp.ErrUnavailable
 		}
-		wire, err := token.Reveal()
+		wire, err := revealedSessionWire(token)
 		if err != nil {
-			return identityhttp.ErrUnavailable
-		}
-		if _, err := session.ParseToken(wire); err != nil {
 			return identityhttp.ErrUnavailable
 		}
 		if ctx.Err() != nil || r.Context().Err() != nil || !now().Before(binding.ExpiresAt) {

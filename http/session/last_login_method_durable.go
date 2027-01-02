@@ -333,12 +333,8 @@ func (h durableMethodHandler) decode(r, original *http.Request) (s durableMethod
 			return s, identityhttp.ErrInvalidInput
 		}
 	}
-	token, err := session.ParseToken(wire.Token())
-	if err != nil {
-		return s, identityhttp.ErrInvalidInput
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(wire.Token()))
+	if !ok {
 		return s, identityhttp.ErrInvalidInput
 	}
 	s.change.Source = session.GetRequest{TenantID: s.facts.TenantID(), Credential: credential}

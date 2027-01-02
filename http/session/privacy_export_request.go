@@ -209,12 +209,8 @@ func decodePrivacyExportRequest(r *http.Request, origin identityhttp.Origin, coo
 	if !present {
 		return zero, session.ErrUnauthenticated
 	}
-	token, err := session.ParseToken(wire.Token())
-	if err != nil {
-		return zero, identityhttp.ErrInvalidInput
-	}
-	credential, err := session.NewCredential(session.CredentialCookie, token)
-	if err != nil {
+	credential, ok := cookieCredential(session.ParseToken(wire.Token()))
+	if !ok {
 		return zero, identityhttp.ErrInvalidInput
 	}
 	synchronizer, _, err := identityhttp.DecodeCSRF(csrf, r, session.ParseCSRFToken)
