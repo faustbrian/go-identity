@@ -13,7 +13,7 @@ import (
 )
 
 func TestPendingRecoveryRetainsOnlyOwnedOriginalCommit(t *testing.T) {
-	for _, mode := range []string{"commit", "retain_failure", "missing_attempt", "zero_attempt", "native_pending", "native_error", "invalidated", "invalidated_after_read", "canceled", "cancel_attempt", "cancel_native", "cancel_retain", "native_unknown", "native_noncommit", "zero_result"} {
+	for _, mode := range []string{"commit", "retain_failure", "missing_attempt", "zero_attempt", "native_pending", "native_error", "invalidated", "invalidated_after_read", "canceled", "cancel_attempt", "cancel_native", "cancel_retain", "native_unknown", "native_noncommit", "zero_result", "check_failure", "check_failure_after_attempt", "zero_command", "journal_unhealthy"} {
 		t.Run(mode, func(t *testing.T) {
 			f, old := newFixture(t, "result_rollback", false)
 			chain, reader, issuer, lost, _ := currentFixture(t, [32]byte{1})
@@ -66,13 +66,30 @@ func TestPendingRecoveryRetainsOnlyOwnedOriginalCommit(t *testing.T) {
 			if mode == "invalidated" {
 				lost.Store(true)
 			}
+			if mode == "journal_unhealthy" {
+				f.mu.Lock()
+				f.healthy = false
+				f.mu.Unlock()
+			}
 			ctx, cancel := context.WithCancel(context.Background())
 			cancelRecovery = cancel
 			defer cancel()
 			if mode == "canceled" {
 				cancel()
 			}
-			result, err := RecoverPending(ctx, j, issuer, f.command, time.Second, native.state.check, func(context.Context, risk.CounterCommand) (risk.CounterResult, error) {
+			checks := 0
+			check := func(ctx context.Context, c risk.CounterCommand) error {
+				checks++
+				if mode == "check_failure" || mode == "check_failure_after_attempt" && checks > 1 {
+					return risk.ErrVelocityRecoveryUnavailable
+				}
+				return native.state.check(ctx, c)
+			}
+			command := f.command
+			if mode == "zero_command" {
+				command = risk.CounterCommand{}
+			}
+			result, err := RecoverPending(ctx, j, issuer, command, time.Second, check, func(context.Context, risk.CounterCommand) (risk.CounterResult, error) {
 				reads++
 				if mode == "cancel_native" {
 					cancel()
@@ -112,7 +129,7 @@ func TestPendingRecoveryRetainsOnlyOwnedOriginalCommit(t *testing.T) {
 			if mode != "commit" && mode != "retain_failure" && mode != "cancel_retain" && retains != 0 {
 				t.Fatal("invalid native/current custody retained")
 			}
-			if (mode == "invalidated" || mode == "canceled" || mode == "cancel_attempt" || mode == "missing_attempt" || mode == "zero_attempt") && reads != 0 {
+			if (mode == "invalidated" || mode == "canceled" || mode == "cancel_attempt" || mode == "missing_attempt" || mode == "zero_attempt" || mode == "check_failure" || mode == "check_failure_after_attempt" || mode == "zero_command" || mode == "journal_unhealthy") && reads != 0 {
 				t.Fatal("invalid original custody reached native read")
 			}
 			if (mode == "canceled" || mode == "cancel_attempt" || mode == "cancel_native" || mode == "cancel_retain") && !errors.Is(err, context.Canceled) {

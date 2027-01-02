@@ -26,6 +26,9 @@ type fixture struct {
 	writes   int
 	healthy  bool
 	mode     string
+	// cancel, when set, cancels the caller's context once the original
+	// result is retained.
+	cancel context.CancelFunc
 }
 
 type unusedStore struct{}
@@ -106,6 +109,9 @@ func newFixture(t *testing.T, mode string, read bool) (*fixture, Store) {
 			f.retained = result
 			if mode == "result_lost_ack" {
 				return risk.ErrVelocityRecoveryUnavailable
+			}
+			if f.cancel != nil {
+				f.cancel()
 			}
 			return nil
 		})

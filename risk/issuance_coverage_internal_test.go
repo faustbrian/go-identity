@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -487,4 +488,34 @@ func TestEvidenceSignalExpiringBeforePreparationDenies(t *testing.T) {
 	if got, err := issuer.Evaluate(context.Background(), issuanceRequest()); err != nil || got.Outcome != EvidenceDenied {
 		t.Fatal("a signal expired at preparation issued", got.Outcome, err)
 	}
+}
+
+// A deadline that expires after resolution was checked, while the issuer
+// reads its clock, is returned before any counter or provider work. The
+// bubble's fake time makes the expiry land exactly between the two checks.
+func TestEvidenceEvaluateRefusesADeadlineReachedWhileReadingTheClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		now := testContext().Now
+		c := issuerConfig(t, &now, evidenceExecutor{resolve: missingEvidence, execute: func(context.Context, EvidenceIssue) (EvidenceExecution, error) {
+			t.Fatal("executed after the deadline")
+			return EvidenceExecution{}, nil
+		}})
+		calls := 0
+		c.Clock = func() time.Time {
+			calls++
+			if calls == 2 {
+				// The read after resolution outlasts the issuer's bound while
+				// still reporting a time inside it.
+				time.Sleep(c.Timeout + time.Second)
+			}
+			return now
+		}
+		issuer, err := NewPhoneEvidenceIssuer(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, err := issuer.Evaluate(context.Background(), issuanceRequest()); got != (PhoneEvidenceResult{}) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatal("a deadline reached while reading the clock was not returned", got.Outcome, err)
+		}
+	})
 }
