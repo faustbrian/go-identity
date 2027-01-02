@@ -9,6 +9,8 @@ import (
 
 // OverrideRequestTenant makes the check and signin routes build their native
 // request with tenant until t ends, bypassing the network resolver's bound.
+// It replaces a package variable, so a test that uses it must not call
+// t.Parallel.
 func OverrideRequestTenant(t testing.TB, tenant identity.TenantID) {
 	t.Helper()
 	original := requestTenant
