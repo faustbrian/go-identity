@@ -31,6 +31,16 @@ func (p *confirmationPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		r = r.WithContext(context.WithValue(r.Context(), attemptKey{}, &confirmationAttempt{out: ConfirmationResponse{CommitOutcome: "none"}}))
 	}
 	defer func() { attemptFor(r).challenge = "" }()
+	// The first committing status decides the challenge once, as the http/otp
+	// binding does: the body and X-MFA-Token both follow that one reading,
+	// so a freshness boundary between them cannot split the response.
+	var challengeDecided, challengeFresh bool
+	fresh := func(a *confirmationAttempt) bool {
+		if challengeDecided {
+			return challengeFresh
+		}
+		return a.ctx != nil && a.ctx.Err() == nil && a.deliveryFresh != nil && a.deliveryFresh()
+	}
 	protect := func() {
 		for name := range w.Header() {
 			if strings.HasPrefix(name, http.TrailerPrefix) || strings.EqualFold(name, "Trailer") || strings.EqualFold(name, "Set-Cookie") || strings.EqualFold(name, "X-CSRF-Token") || strings.EqualFold(name, "X-MFA-Token") || strings.EqualFold(name, "Authorization") || strings.EqualFold(name, "Location") || strings.EqualFold(name, "Content-Type") || strings.EqualFold(name, "Cache-Control") || strings.EqualFold(name, "X-Content-Type-Options") {
@@ -46,7 +56,7 @@ func (p *confirmationPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request)
 				w.Header().Set("Set-Cookie", a.cookie)
 				w.Header().Set("X-CSRF-Token", a.csrf)
 			}
-			if a.out.Signin != nil && a.out.Signin.ChallengeRequired && !a.out.Signin.SignedIn && a.challenge != "" && a.ctx != nil && a.ctx.Err() == nil && a.deliveryFresh != nil && a.deliveryFresh() {
+			if a.out.Signin != nil && a.out.Signin.ChallengeRequired && !a.out.Signin.SignedIn && a.challenge != "" && fresh(a) {
 				w.Header().Set("X-MFA-Token", a.challenge)
 			}
 		}
@@ -78,7 +88,11 @@ func (p *confirmationPipeline) ServeHTTP(w http.ResponseWriter, r *http.Request)
 		return func(status int) {
 			late()
 			a := attemptFor(r)
-			if a.out.Signin != nil && a.out.Signin.ChallengeRequired && (status != http.StatusOK || a.ctx == nil || a.ctx.Err() != nil || a.deliveryFresh == nil || !a.deliveryFresh()) {
+			if a.out.Signin != nil && a.out.Signin.ChallengeRequired && !challengeDecided {
+				challengeFresh = status == http.StatusOK && fresh(a)
+				challengeDecided = true
+			}
+			if a.out.Signin != nil && a.out.Signin.ChallengeRequired && (status != http.StatusOK || !challengeFresh) {
 				a.challenge = ""
 				a.out.Address = nil
 				a.out.Signin.ChallengeRequired = false

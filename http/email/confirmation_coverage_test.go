@@ -143,10 +143,10 @@ func TestVerificationSigninChallengeFreshnessPanicWithholds(t *testing.T) {
 	var n atomic.Int32
 	now := f.now
 	f.config.Confirmation.Now = func() time.Time {
-		// The last three readings are deliveryFresh's rechecks (binding.go):
-		// the WriteHeader hook's, then protect()'s during and after it.
-		// Every earlier reading, the handler's own included, succeeds.
-		if n.Add(1) >= calls-2 {
+		// The last reading is deliveryFresh's single decision in the
+		// WriteHeader hook (binding.go). Every earlier reading, the
+		// handler's own included, succeeds.
+		if n.Add(1) >= calls {
 			panic("clock")
 		}
 		return now
@@ -155,4 +155,62 @@ func TestVerificationSigninChallengeFreshnessPanicWithholds(t *testing.T) {
 		return challengeResult(f, r)
 	}
 	committedUndelivered(t, f, f.serve(t, f.request(t)))
+}
+
+// Freshness is read once, when the status commits, and both the body and
+// X-MFA-Token follow that reading. The clock turns stale from every possible
+// reading on, or glitches stale at one reading only; whatever the handler
+// then answers, a 200 challenge claim always carries its credential and a
+// withdrawn challenge never does.
+func TestVerificationSigninChallengeFreshnessIsDecidedOnce(t *testing.T) {
+	readings := func(t *testing.T) int32 {
+		f := newSigninFixture(t)
+		f.config.MFAContinuation = true
+		var n atomic.Int32
+		now := f.now
+		f.config.Confirmation.Now = func() time.Time { n.Add(1); return now }
+		f.service.result = func(r email.VerificationSigninRequest) (email.VerificationSigninResult, error) {
+			return challengeResult(f, r)
+		}
+		f.serve(t, f.request(t))
+		return n.Load()
+	}(t)
+	var delivered, withdrawn int
+	for cut := int32(1); cut <= readings+1; cut++ {
+		for _, glitch := range []bool{false, true} {
+			f := newSigninFixture(t)
+			f.config.MFAContinuation = true
+			var n atomic.Int32
+			now := f.now
+			f.config.Confirmation.Now = func() time.Time {
+				k := n.Add(1)
+				if k < cut || glitch && k > cut {
+					return now
+				}
+				return time.Time{}
+			}
+			f.service.result = func(r email.VerificationSigninRequest) (email.VerificationSigninResult, error) {
+				return challengeResult(f, r)
+			}
+			w := f.serve(t, f.request(t))
+			out := decodeConfirmation(t, w)
+			claimed := w.Code == http.StatusOK && out.Signin != nil && out.Signin.ChallengeRequired
+			if token := w.Result().Header.Get("X-MFA-Token"); claimed != (token != "") {
+				t.Fatalf("cut %d glitch %v split the challenge: %d token %q %s", cut, glitch, w.Code, token, w.Body.String())
+			}
+			if claimed {
+				delivered++
+				if out.Error != "" || out.CommitOutcome != "committed" || out.Signin.SignedIn || out.Signin.ChallengeID == "" {
+					t.Fatalf("cut %d glitch %v delivered a malformed challenge: %s", cut, glitch, w.Body.String())
+				}
+			} else if out.Signin != nil && out.Signin.CommitOutcome == "committed" {
+				withdrawn++
+				committedUndelivered(t, f, w)
+			}
+		}
+	}
+	// The sweep crossed the decision: some cuts delivered and some withdrew.
+	if delivered == 0 || withdrawn == 0 {
+		t.Fatalf("sweep never crossed the decision: %d delivered, %d withdrawn", delivered, withdrawn)
+	}
 }
