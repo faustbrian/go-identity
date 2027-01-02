@@ -618,6 +618,15 @@ func serveSessionCookiesChecked(handler http.Handler, w http.ResponseWriter, r *
 				next()
 			}
 		},
+		FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+			return func() error {
+				if delivery != nil && !delivery.committed {
+					w.WriteHeader(commit(http.StatusOK))
+				}
+				protect()
+				return next()
+			}
+		},
 		ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 			return func(body io.Reader) (int64, error) {
 				if delivery != nil && !delivery.committed {

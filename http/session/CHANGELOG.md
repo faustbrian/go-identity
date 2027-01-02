@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- The session cookie and bearer issue guards also hook `FlushError`.
+  Behind a writer with `FlushError` but no `http.Flusher`, a flush through
+  `http.ResponseController` committed an implicit 200 past the read
+  custody check and without header custody.
+
 - Every time range check bounds the year in UTC. A time inside year 9999
   only in its own zone, which is year 10000 in UTC, is now refused like its
   UTC instant. Behaviour is unchanged for UTC inputs.
