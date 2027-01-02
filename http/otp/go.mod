@@ -9,7 +9,7 @@ require (
 	github.com/faustbrian/go-identifier/v2 v2.0.3-0.20261015083104-9892f17723c0
 	github.com/faustbrian/go-identity v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/email v0.0.0-20261225215013-5c7a179770e6
-	github.com/faustbrian/go-identity/http v0.0.0-20261230151709-f471ba2718ce
+	github.com/faustbrian/go-identity/http v0.0.0-20270102012332-b8e24bac94fb
 	github.com/faustbrian/go-identity/i18n v0.0.0-20261216091803-deb27db79ad2
 	github.com/faustbrian/go-identity/mfa v0.0.0-20261225215013-5c7a179770e6
 	github.com/faustbrian/go-identity/otp v0.0.0-20261230132227-b62674443fee

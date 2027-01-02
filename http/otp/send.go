@@ -266,8 +266,8 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 					}
 				}
 			}
-			key, present, err := decoder.IdempotencyKey(r, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			key, err := decoder.RequiredIdempotencyKey(r)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			facts, err := network.Resolve(r)
@@ -280,12 +280,12 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 			if _, err := origin.Check(r); err != nil {
 				return s, signinFailure{status: 403, code: "origin_denied"}
 			}
-			bearer, found, err := decoder.CookieBearer(r, flowCookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !found {
+			bearer, err := decoder.RequiredCookieBearer(r, flowCookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
-			deviceBearer, found, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-			if err != nil || !found {
+			deviceBearer, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			device, err := devices.Resolve(r.Context(), c.Now(), facts.TenantID(), string(c.Origin), deviceBearer.Token())

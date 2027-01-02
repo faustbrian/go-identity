@@ -296,8 +296,8 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 			if err != nil {
 				return s, signinFailure{status: 403, code: "origin_or_csrf_denied"}
 			}
-			bearer, present, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return s, signinFailure{status: 403, code: "denied"}
 			}
 			fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
@@ -314,8 +314,8 @@ func newEmailOTPHandler(c EmailVerificationConfig, change *EmailChangeConfig, mo
 				if !recoveryFields(fields, selected) {
 					return s, identityhttp.ErrInvalidInput
 				}
-				device, found, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-				if err != nil || !found {
+				device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+				if err != nil {
 					return s, identityhttp.ErrInvalidInput
 				}
 				s.device, err = devices.Resolve(r.Context(), c.Now(), s.facts.TenantID(), string(c.Origin), device.Token())

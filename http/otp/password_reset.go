@@ -232,8 +232,8 @@ func newPasswordResetHandler(c PasswordResetConfig, recovery bool, middleware []
 			if _, err := origin.Check(r); err != nil {
 				return state, signinFailure{status: 403, code: "origin_denied"}
 			}
-			browser, found, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !found {
+			browser, err := decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return state, signinFailure{status: 403, code: "denied"}
 			}
 			fields, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
@@ -270,8 +270,8 @@ func newPasswordResetHandler(c PasswordResetConfig, recovery bool, middleware []
 				if err != nil {
 					return state, identityhttp.ErrInvalidInput
 				}
-				device, found, err := decoder.CookieBearer(r, "__Host-identity_device", identityhttp.HeaderRequired)
-				if err != nil || !found {
+				device, err := decoder.RequiredCookieBearer(r, "__Host-identity_device")
+				if err != nil {
 					return state, identityhttp.ErrInvalidInput
 				}
 				s.device, err = devices.Resolve(r.Context(), c.Now(), s.facts.TenantID(), string(c.Origin), device.Token())

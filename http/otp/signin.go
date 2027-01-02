@@ -246,8 +246,8 @@ func newSigninHandlerSelected(c SigninConfig, middleware []identityhttp.Middlewa
 			if _, err := origin.Check(r); err != nil {
 				return s, signinFailure{status: 403, code: "origin_denied"}
 			}
-			bearer, present, err := decoder.CookieBearer(r, flowCookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, flowCookie.Name)
+			if err != nil {
 				return s, signinFailure{status: 400, code: "invalid_request"}
 			}
 			input, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)

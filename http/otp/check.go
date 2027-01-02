@@ -163,8 +163,8 @@ func newCheckHandler(c CheckConfig, middleware []identityhttp.MiddlewareDescript
 			if len(codes) != 1 || len(codes[0]) == 0 || len(codes[0]) > 128 {
 				return s, identityhttp.ErrInvalidInput
 			}
-			bearer, present, err := decoder.CookieBearer(r, flowCookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, flowCookie.Name)
+			if err != nil {
 				return s, identityhttp.ErrInvalidInput
 			}
 			id, err := identity.ParsePreAuthTransactionID(query.Get("flowID"))

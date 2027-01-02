@@ -209,8 +209,8 @@ func newSigninRecoveryHandler(c SigninRecoveryConfig, middleware []identityhttp.
 			if _, err := origin.Check(r); err != nil {
 				return fail(403, "origin_denied")
 			}
-			bearer, present, err := decoder.CookieBearer(r, cookie.Name, identityhttp.HeaderRequired)
-			if err != nil || !present {
+			bearer, err := decoder.RequiredCookieBearer(r, cookie.Name)
+			if err != nil {
 				return fail(400, "invalid_request")
 			}
 			input, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
