@@ -28,6 +28,13 @@ func TestDeadlineInstantJudgesAtTheLatestBoundedStamp(t *testing.T) {
 			if !errors.Is(err, tc.err) || !got.Equal(tc.want) {
 				t.Fatalf("DeadlineInstant = %v, %v; want %v, %v", got, err, tc.want, tc.err)
 			}
+			// Callers rely on this: an admitted instant is never before
+			// database time or any stamp, such as a session's IssuedAt.
+			for _, stamp := range append([]time.Time{database}, tc.stamps...) {
+				if err == nil && got.Before(stamp) {
+					t.Fatalf("DeadlineInstant = %v is before %v", got, stamp)
+				}
+			}
 		})
 	}
 	if _, err := identity.DeadlineInstant(time.Time{}); !errors.Is(err, identity.ErrInvalidDeadlineTime) {

@@ -436,16 +436,36 @@ func judgeMFAPrimaryIssueTime(record session.Session, purpose auth.Purpose, now 
 		return identity.ForbiddenError{}
 	}
 	if s.Authentication.Kind == session.AuthenticationVerified {
+		// at is never before IssuedAt: DeadlineInstant returns the latest of
+		// now and the session stamps (identity.DeadlineInstant,
+		// clock_deadline.go:48-58).
 		life, err := record.Lifetime(at)
-		if err != nil || at.Before(s.IssuedAt) || !life.Fresh || s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: at}) != nil {
+		if err != nil {
+			return identity.ForbiddenError{}
+		}
+		if !life.Fresh {
+			return identity.ForbiddenError{}
+		}
+		if s.Authentication.Proof.Validate(auth.ProofUse{Tenant: string(s.TenantID), Subject: string(s.UserID), Purpose: purpose, Audience: s.Audience, Now: at}) != nil {
 			return identity.ForbiddenError{}
 		}
 		return nil
 	}
 	if s.Authentication.Kind == session.AuthenticationOTP {
-		o, err := record.OTPAuthentication().Bindings()
-		life, lifeErr := record.Lifetime(at)
-		if err != nil || lifeErr != nil || at.Before(s.IssuedAt) || at.Before(o.AuthenticatedAt) || !at.Before(o.ValidUntil) || !life.Fresh {
+		// at is never before IssuedAt or the code's AuthenticatedAt, both
+		// stamps DeadlineInstant bounds it by (identity.DeadlineInstant,
+		// clock_deadline.go:48-58), and it is before the code's ValidUntil:
+		// the factor's ValidUntil, checked above, never outlives the code
+		// (session.newSessionWithMFA, pinned by session's factor-outlives
+		// row).
+		if _, err := record.OTPAuthentication().Bindings(); err != nil {
+			return identity.ForbiddenError{}
+		}
+		life, err := record.Lifetime(at)
+		if err != nil {
+			return identity.ForbiddenError{}
+		}
+		if !life.Fresh {
 			return identity.ForbiddenError{}
 		}
 		return nil
