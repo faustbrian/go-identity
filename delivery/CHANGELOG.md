@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Every time range check bounds the year in UTC. A time inside year 9999
+  only in its own zone, which is year 10000 in UTC, is now refused like its
+  UTC instant. Behaviour is unchanged for UTC inputs.
+
 - Error text changes to the v1 identities; code that matches or snapshots
   the old text must update, and `errors.Is` is unchanged:
   `delivery: conflict` to `identity/delivery:conflict`, `delivery: forbidden`

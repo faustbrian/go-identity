@@ -189,7 +189,7 @@ func (v TemplateVariable) Validate() error {
 		}
 	case "timestamp":
 		_, offset := v.TimeValue.Zone()
-		if v.TextValue != "" || v.URLValue != "" || v.CodeValue != "" || v.TimeValue.IsZero() || offset != 0 || v.TimeValue.Year() < 1 || v.TimeValue.Year() > 9999 {
+		if v.TextValue != "" || v.URLValue != "" || v.CodeValue != "" || v.TimeValue.IsZero() || offset != 0 || v.TimeValue.UTC().Year() < 1 || v.TimeValue.UTC().Year() > 9999 {
 			return ErrInvalidInput
 		}
 	default:

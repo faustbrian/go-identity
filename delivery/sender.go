@@ -121,7 +121,7 @@ func (a Attempt) Validate() error {
 
 func validUTCTime(t time.Time) bool {
 	_, offset := t.Zone()
-	return !t.IsZero() && offset == 0 && t.Year() >= 1 && t.Year() <= 9999
+	return !t.IsZero() && offset == 0 && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999
 }
 
 // DeliveryResult is attributable normalized evidence, not a retry instruction.
