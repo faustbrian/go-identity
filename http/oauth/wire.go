@@ -60,9 +60,14 @@ func wireOperation(c Config, callback bool) *identityhttp.WireOperation {
 				encoded, _ := json.Marshal(map[string]any{"type": "apiKey", "in": "cookie", "name": selected.name, "description": selected.description})
 				signinSchemes = append(signinSchemes, identityhttp.WireComponent{Name: selected.component, Definition: encoded})
 			}
-			responses["303"] = map[string]any{"description": "Original allowlisted redirect. Linking, denial and historical replay deliver no new credentials. Fresh signin alone emits separate secure host-only session and readable CSRF cookies with original Remember semantics.", "headers": map[string]any{
+			redirectDescription, cookieDescription := "Original allowlisted redirect. Linking, denial and historical replay deliver no new credentials. Fresh signin alone emits separate secure host-only session and readable CSRF cookies with original Remember semantics.", "Two separate fields only for new exact committed signin: HttpOnly session and browser-readable synchronizer token. Both Secure, host-only, Path=/, explicit SameSite and original expiry; never combine fields or expose tokens in URLs."
+			if c.Signin.MFAHandoff {
+				redirectDescription += callbackMFAHandoffWire
+				cookieDescription += callbackMFAHandoffCookieWire
+			}
+			responses["303"] = map[string]any{"description": redirectDescription, "headers": map[string]any{
 				"Location":   map[string]any{"required": true, "schema": text(1, 2048)},
-				"Set-Cookie": map[string]any{"description": "Two separate fields only for new exact committed signin: HttpOnly session and browser-readable synchronizer token. Both Secure, host-only, Path=/, explicit SameSite and original expiry; never combine fields or expose tokens in URLs.", "schema": text(1, 8192)},
+				"Set-Cookie": map[string]any{"description": cookieDescription, "schema": text(1, 8192)},
 			}}
 			if !missing(c.Signin.Popup) {
 				replayed := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error"}, "properties": map[string]any{"error": map[string]any{"enum": []string{"conflict", "replayed"}}}}
@@ -287,6 +292,13 @@ func wirePopupComplete(c PopupCompleteConfig) *identityhttp.WireOperation {
 	return &identityhttp.WireOperation{Definition: encoded, SecuritySchemes: schemes}
 }
 
+// callbackMFAHandoffWire is the extra 303 outcome of a redirect or form-post
+// callback with MFAHandoff selected.
+const callbackMFAHandoffWire = " With the OAuth MFA handoff selected, an MFA-enrolled user's signin instead redirects to the original callback with status=mfa_required, challengeID, challengeMethods (space-separated) and challengeExpiresAt in the query, and issues no session: the fresh commit sets only the " + MFAHandoffCookie + " cookie (Secure, HttpOnly, host-only, SameSite=Lax, Path=" + MFAHandoffPath + ", Max-Age at most the challenge expiry) holding the one-time continuation bearer, which never appears in the URL or body. A replayed challenge adds replayed=true and sets no cookie. Complete it from the same browser with X-MFA-Variant: oauth at POST /v1/mfa/totp-verify or /v1/mfa/recovery-use, omitting token; every answer there clears the cookie. The cookie's __Secure- prefix with the narrow path keeps the bearer off every other request; a sibling subdomain could toss a same-named cookie, which can only deny this browser's completion, never sign anyone in."
+
+// callbackMFAHandoffCookieWire is the extra Set-Cookie field of that outcome.
+const callbackMFAHandoffCookieWire = " With the OAuth MFA handoff selected, an MFA-enrolled user's fresh signin sets only the " + MFAHandoffCookie + " cookie described above instead of the session and synchronizer cookies."
+
 func wireFormPostCallback(c FormPostCallbackConfig) *identityhttp.WireOperation {
 	text := func(minimum, maximum int) map[string]any {
 		return map[string]any{"type": "string", "minLength": minimum, "maxLength": maximum}
@@ -302,9 +314,14 @@ func wireFormPostCallback(c FormPostCallbackConfig) *identityhttp.WireOperation 
 	limited := response(failed)
 	limited["headers"] = map[string]any{"Retry-After": map[string]any{"description": "Known provider/IP or original-transaction denial: bounded ceiling seconds, not permission to resubmit a code.", "schema": map[string]any{"type": "string", "pattern": "^[0-9]+$"}}}
 	responses["429"] = limited
-	responses["303"] = map[string]any{"description": "Original allowlisted redirect. A provider denial redirects to the error callback without credentials. Only a fresh exact committed signin emits the secure host-only HttpOnly session cookie and the readable synchronizer cookie with original Remember semantics. The frontchannel flow cookie is cleared.", "headers": map[string]any{
+	redirectDescription, cookieDescription := "Original allowlisted redirect. A provider denial redirects to the error callback without credentials. Only a fresh exact committed signin emits the secure host-only HttpOnly session cookie and the readable synchronizer cookie with original Remember semantics. The frontchannel flow cookie is cleared.", "Separate fields: on a fresh signin the session and synchronizer cookies, and on every delivered outcome the frontchannel flow cookie deletion."
+	if c.MFAHandoff {
+		redirectDescription += callbackMFAHandoffWire
+		cookieDescription = "Separate fields: on a fresh signin the session and synchronizer cookies, or for an MFA-enrolled user only the " + MFAHandoffCookie + " cookie described above; and on every delivered outcome the frontchannel flow cookie deletion."
+	}
+	responses["303"] = map[string]any{"description": redirectDescription, "headers": map[string]any{
 		"Location":   map[string]any{"required": true, "schema": text(1, 2048)},
-		"Set-Cookie": map[string]any{"description": "Separate fields: on a fresh signin the session and synchronizer cookies, and on every delivered outcome the frontchannel flow cookie deletion.", "schema": text(1, 8192)},
+		"Set-Cookie": map[string]any{"description": cookieDescription, "schema": text(1, 8192)},
 	}}
 	success := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"code", "id_token", "state", "iss"}, "properties": map[string]any{"code": map[string]any{"type": "string", "minLength": 1, "maxLength": c.Provider.MaxCodeBytes, "writeOnly": true}, "id_token": map[string]any{"type": "string", "minLength": 5, "maxLength": c.Provider.MaxTokenBytes, "writeOnly": true}, "state": text(43, 43), "iss": map[string]any{"const": c.Provider.Issuer}, "user": map[string]any{"type": "string", "maxLength": 4096, "description": "Provider first-login extension; bounded and discarded."}}}
 	denial := map[string]any{"type": "object", "additionalProperties": false, "required": []string{"error", "state", "iss"}, "properties": map[string]any{"error": text(1, 256), "error_description": text(0, 1024), "error_uri": text(1, 2048), "state": text(43, 43), "iss": map[string]any{"const": c.Provider.Issuer}}}

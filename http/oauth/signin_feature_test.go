@@ -3,6 +3,7 @@ package oauthhttp_test
 import (
 	"encoding/json"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	identityhttp "github.com/faustbrian/go-identity/http"
@@ -48,6 +49,41 @@ func TestSigninFeatureAdvertisesOnlySelectedExecutableRoutes(t *testing.T) {
 			}
 		} else if response.Code != 404 || native.calls != 0 {
 			t.Fatal("unselected public signin route was executable", response.Code)
+		}
+	}
+}
+
+// The redirect and form-post callback wires describe the OAuth MFA handoff
+// outcome exactly when MFAHandoff is selected.
+func TestCallbackWiresDescribeTheMFAHandoffOnlyWhenSelected(t *testing.T) {
+	wire := func(t *testing.T, c oauthhttp.FeatureConfig, operation string) string {
+		t.Helper()
+		feature, err := oauthhttp.NewFeature(c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, op := range feature.Operations() {
+			if op.Record.OperationID == operation {
+				return string(op.Wire.Definition)
+			}
+		}
+		t.Fatal("operation missing", operation)
+		return ""
+	}
+	for _, selected := range []bool{false, true} {
+		start, _, _, _, _ := signinStartFixture(t)
+		callback, _, _, _, _, _ := sharedCallbackFixture(t, "identity.oauth.signin-start")
+		callback.Rate = start.Rate
+		callback.Signin.MFAHandoff = selected
+		redirect := wire(t, oauthhttp.FeatureConfig{SigninStart: &start, Callback: &callback}, "identity.oauth.callback")
+		formConfig, _ := formPostFeatureFixture(t)
+		formConfig.FormPostCallback.MFAHandoff = selected
+		form := wire(t, formConfig, "identity.oauth.callback-form-post")
+		for name, text := range map[string]string{"redirect": redirect, "form_post": form} {
+			described := strings.Contains(text, "status=mfa_required") && strings.Contains(text, oauthhttp.MFAHandoffCookie) && strings.Contains(text, "replayed=true") && strings.Contains(text, "omitting token")
+			if described != selected {
+				t.Fatal("callback wire MFA handoff description", name, selected)
+			}
 		}
 	}
 }

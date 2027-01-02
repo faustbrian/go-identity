@@ -14,9 +14,13 @@ import (
 // MFAHandoffCookie carries the reveal-once OAuth MFA challenge bearer from a
 // redirect or form-post callback to the oauth http/mfa completion arms, which
 // read it when the request body omits the token and clear it on their
-// answer. It is host-only, Secure, HttpOnly and SameSite=Lax like the
-// original flow cookie, and its path is the MFA completion routes alone, so
-// neither app script nor any other request sees it.
+// answer. It is host-only, Secure, HttpOnly and SameSite=Lax, and its path
+// is the MFA completion routes alone, so neither app script nor any other
+// request sees it. Unlike the __Host- flow and device cookies it is
+// __Secure-, because __Host- would require Path=/ and send the bearer on
+// every identity request; a sibling subdomain could therefore toss a
+// same-named cookie, which can only deny this browser's completion (the
+// owner binds the bearer to the flow and pre-auth), never sign anyone in.
 const (
 	MFAHandoffCookie = "__Secure-identity_mfa_handoff"
 	MFAHandoffPath   = "/v1/mfa"
