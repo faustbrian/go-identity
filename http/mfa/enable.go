@@ -424,7 +424,9 @@ func (p *enablePipeline) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}, Write: func(next httpsnoop.WriteFunc) httpsnoop.WriteFunc {
 		return func(data []byte) (int, error) { protect(); return custody.write(r, data, next) }
-	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { protect(); next() } }, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
+	}, Flush: func(next httpsnoop.FlushFunc) httpsnoop.FlushFunc { return func() { protect(); next() } }, FlushError: func(next httpsnoop.FlushErrorFunc) httpsnoop.FlushErrorFunc {
+		return func() error { protect(); return next() }
+	}, ReadFrom: func(next httpsnoop.ReadFromFunc) httpsnoop.ReadFromFunc {
 		return func(reader io.Reader) (int64, error) {
 			protect()
 			return custody.readFrom(r, reader, w.Write, next)

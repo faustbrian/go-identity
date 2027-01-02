@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- The MFA enable guard also hooks `FlushError`, so a flush through
+  `http.ResponseController` behind a writer with `FlushError` but no
+  `http.Flusher` no longer commits planted credential headers.
+
 - The oauth completion arms (`X-MFA-Variant: oauth` on totp-verify,
   otp-verify and recovery-use) take the continuation bearer from the
   `__Secure-identity_mfa_handoff` cookie when the body omits `token`, as a
