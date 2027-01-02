@@ -121,7 +121,7 @@ func (c *localePreferenceCookie) issue(ctx context.Context, tenant identity.Tena
 	}
 	issued := c.clock.Now().UTC().Truncate(time.Second)
 	expires := issued.Add(c.config.MaximumAge)
-	if issued.Unix() <= 0 || expires.Year() > 9999 {
+	if issued.Unix() <= 0 || expires.UTC().Year() > 9999 {
 		return http.Cookie{}, identity.UnavailableError{}
 	}
 	payload := binary.BigEndian.AppendUint64(nil, uint64(issued.Unix()))     // #nosec G115 -- issued is the current clock time, after the Unix epoch.

@@ -217,7 +217,7 @@ func newAuditListQuery(req AuditListRequest) (audit.Query, bool, error) {
 	}
 	_, fromOffset := req.From.Zone()
 	_, toOffset := req.To.Zone()
-	if req.From.IsZero() || req.To.IsZero() || fromOffset != 0 || toOffset != 0 || req.From.Year() < 1 || req.To.Year() > 9999 ||
+	if req.From.IsZero() || req.To.IsZero() || fromOffset != 0 || toOffset != 0 || req.From.UTC().Year() < 1 || req.To.UTC().Year() > 9999 ||
 		req.To.Before(req.From) || req.To.Sub(req.From) > auditListMaxRange {
 		return audit.Query{}, false, invalid
 	}

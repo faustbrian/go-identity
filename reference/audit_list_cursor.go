@@ -133,7 +133,7 @@ func newAuditListCursorAEAD(key [32]byte) (cipher.AEAD, error) {
 }
 
 func validAuditListCursorAnchor(now, anchor time.Time) bool {
-	if now.IsZero() || anchor.IsZero() || now.Year() < 1 || now.Year() > 9999 || anchor.Year() < 1 || anchor.Year() > 9999 {
+	if now.IsZero() || anchor.IsZero() || now.UTC().Year() < 1 || now.UTC().Year() > 9999 || anchor.UTC().Year() < 1 || anchor.UTC().Year() > 9999 {
 		return false
 	}
 	return !now.Before(anchor) && now.Before(anchor.Add(auditListCursorLifetime))
