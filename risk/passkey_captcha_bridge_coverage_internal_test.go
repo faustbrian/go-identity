@@ -73,3 +73,14 @@ func TestPasskeyCaptchaBridgeValidationRefusesRPAndExpiry(t *testing.T) {
 		t.Fatal("a bridge without an RP ID or with an off-microsecond expiry was valid")
 	}
 }
+
+// A ceremony created at a primary time within five minutes of year 10000
+// expires beyond what JSON can encode, so its verified assertion cannot be
+// committed: the bridge refuses it before reading the command's digest.
+func TestPasskeyCaptchaBridgeRefusesAnUnencodableAssertion(t *testing.T) {
+	f := passkeyCaptchaBridgeFixtureWithCeremonyAt(t, time.Date(9999, 12, 31, 23, 58, 0, 0, time.UTC))
+	bridge, err := f.custody.BindPasskeySigninCaptcha(f.use, f.flow, f.command, f.assertion)
+	if bridge.state != nil || !errors.Is(err, ErrInvalidEvidenceExecution) {
+		t.Fatal("an assertion whose mutation cannot encode was bound", err)
+	}
+}

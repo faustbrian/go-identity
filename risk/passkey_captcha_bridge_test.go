@@ -478,8 +478,15 @@ func newPasskeyCaptchaBridgeFixture(t *testing.T) passkeyCaptchaBridgeFixture {
 
 func passkeyCaptchaBridgeFixtureWithCeremonyAge(t *testing.T, age time.Duration) passkeyCaptchaBridgeFixture {
 	t.Helper()
+	return passkeyCaptchaBridgeFixtureWithCeremonyAt(t, testContext().Now.Add(-age))
+}
+
+// passkeyCaptchaBridgeFixtureWithCeremonyAt creates the ceremony at the
+// primary time ceremonyAt; everything else uses the fixture's own time.
+func passkeyCaptchaBridgeFixtureWithCeremonyAt(t *testing.T, ceremonyAt time.Time) passkeyCaptchaBridgeFixture {
+	t.Helper()
 	now := testContext().Now
-	store := &passkeyCaptchaVerifierStore{now: now.Add(-age)}
+	store := &passkeyCaptchaVerifierStore{now: ceremonyAt}
 	challengeKey, err := webauthn.NewChallengeDigestKey(bytes.Repeat([]byte{11}, 32))
 	if err != nil {
 		t.Fatal(err)
@@ -575,11 +582,14 @@ func passkeyCaptchaBridgeFixtureWithCeremonyAge(t *testing.T, age time.Duration)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wire, err := json.Marshal(mutation)
-	if err != nil {
+	// A mutation whose ceremony expiry JSON cannot encode has no digest; the
+	// command then carries a placeholder the bridge never reaches.
+	assertionDigest := sha256.Sum256([]byte("unencodable assertion mutation"))
+	if wire, err := json.Marshal(mutation); err == nil {
+		assertionDigest = sha256.Sum256(wire)
+	} else if ceremonyAt.Year() < 9999 {
 		t.Fatal(err)
 	}
-	assertionDigest := sha256.Sum256(wire)
 	op := identity.FeatureOperation{Owner: "passkey", OperationID: "identity.passkey.signin-verify", SchemaID: "identity.passkey.signin-verify.native-v1", SchemaVersion: 1, RecordRequirement: identity.FeatureRecordRequired}
 	binding := identity.CommandBinding{CommandID: verify.CommandID, TenantID: verify.TenantID, UserID: mutation.Before.UserID, ActorID: identity.ActorID(mutation.Before.UserID), ActorKind: authorization.SubjectUser, OperationID: op.OperationID, SchemaID: op.SchemaID, SchemaVersion: op.SchemaVersion, RecordID: string(verify.CommandID), PolicyID: "signin", PolicyVersion: 1, CorrelationID: verify.CorrelationID}
 	command, err := identity.NewFeatureCommand(identity.FeatureCommandSpec{Binding: binding, Operation: op, Fields: []identity.FeatureField{{Name: "webauthn.assertion.intent", Value: identity.FeatureValue{Kind: identity.FeatureBytes, Bytes: assertionDigest[:]}}}})

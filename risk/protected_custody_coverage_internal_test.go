@@ -69,7 +69,7 @@ func TestProtectedProviderCustodyPrepareAndRestoreRefusals(t *testing.T) {
 	now := testContext().Now
 	clock := func() time.Time { return now }
 	custody, admission, scope, _ := protectedCustodyFixture(t, &clock)
-	if _, err := (ProtectedProviderAdmissionCustody{}).Prepare(t.Context(), EvaluateResult{}, scope); !errors.Is(err, ErrInvalidProtectedProviderAdmission) {
+	if got, err := (ProtectedProviderAdmissionCustody{}).Prepare(t.Context(), EvaluateResult{}, scope); got.owner != nil || !errors.Is(err, ErrInvalidProtectedProviderAdmission) {
 		t.Fatal("zero custody prepared", err)
 	}
 	if _, err := custody.Prepare(t.Context(), EvaluateResult{}, scope); err == nil {
@@ -77,21 +77,21 @@ func TestProtectedProviderCustodyPrepareAndRestoreRefusals(t *testing.T) {
 	}
 	prepared := admission.Prepared()
 	//glippy:ignore nil-context -- this test proves a nil context is rejected.
-	if _, err := custody.Restore(nil, prepared, scope); !errors.Is(err, ErrInvalidContext) {
+	if got, err := custody.Restore(nil, prepared, scope); got.owner != nil || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("nil context restored", err)
 	}
 	cancelled, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, err := custody.Restore(cancelled, prepared, scope); !errors.Is(err, context.Canceled) {
+	if got, err := custody.Restore(cancelled, prepared, scope); got.owner != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled context restored", err)
 	}
 	// The first check opens Restore; the assessment checks once more.
-	if _, err := custody.Restore(&flippingContext{Context: t.Context(), checks: 2}, prepared, scope); !errors.Is(err, context.Canceled) {
+	if got, err := custody.Restore(&flippingContext{Context: t.Context(), checks: 2}, prepared, scope); got.owner != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancellation after the assessment restored", err)
 	}
 	denied := admission.Prepared()
 	denied.Signals[0].State = SignalDeny
-	if _, err := custody.Restore(t.Context(), denied, scope); !errors.Is(err, ErrInvalidProtectedProviderAdmission) {
+	if got, err := custody.Restore(t.Context(), denied, scope); got.owner != nil || !errors.Is(err, ErrInvalidProtectedProviderAdmission) {
 		t.Fatal("facts the policy denies restored", err)
 	}
 }

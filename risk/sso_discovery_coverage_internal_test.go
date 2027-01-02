@@ -2,6 +2,7 @@ package risk
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"testing"
 	"time"
@@ -48,21 +49,21 @@ func TestSSODiscoveryAdmitRefusals(t *testing.T) {
 	}
 	owner := ssoDiscoveryOwner(t, nil)
 	//glippy:ignore nil-context -- this test proves a nil context is rejected.
-	if _, err := owner.Admit(nil, identity.TenantID(tenant), "192.0.2.17", "browser"); !errors.Is(err, ErrInvalidContext) {
+	if got, err := owner.Admit(nil, identity.TenantID(tenant), "192.0.2.17", "browser"); got.evaluator.state != nil || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("nil context admitted", err)
 	}
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	if _, err := owner.Admit(cancelled, identity.TenantID(tenant), "192.0.2.17", "browser"); !errors.Is(err, context.Canceled) {
+	if got, err := owner.Admit(cancelled, identity.TenantID(tenant), "192.0.2.17", "browser"); got.evaluator.state != nil || !errors.Is(err, context.Canceled) {
 		t.Fatal("cancelled context admitted", err)
 	}
-	if _, err := (SSODiscoveryAdmission{}).Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser"); !errors.Is(err, ErrInvalidAuthenticationAdmission) {
+	if got, err := (SSODiscoveryAdmission{}).Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser"); got.evaluator.state != nil || !errors.Is(err, ErrInvalidAuthenticationAdmission) {
 		t.Fatal("zero owner admitted", err)
 	}
 	panicking := ssoDiscoveryOwner(t, func(c *EvaluatorConfig, _ *time.Time) {
 		c.Clock = func() time.Time { panic("clock unavailable") }
 	})
-	if _, err := panicking.Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser"); !errors.Is(err, ErrInvalidAuthenticationAdmission) {
+	if got, err := panicking.Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser"); got.evaluator.state != nil || !errors.Is(err, ErrInvalidAuthenticationAdmission) {
 		t.Fatal("a panicking dependency admitted", err)
 	}
 	alerted := ssoDiscoveryOwner(t, func(c *EvaluatorConfig, _ *time.Time) {
@@ -72,7 +73,29 @@ func TestSSODiscoveryAdmitRefusals(t *testing.T) {
 		c.DecisionAudit.Delivery.Mode, c.DecisionAudit.Delivery.RecoveryTimeout = audit.DeliveryFailOpenWithAlert, time.Second
 		c.DecisionAudit.Delivery.Alerter = audit.AlertFunc(func(context.Context, audit.DeliveryAlert) error { return nil })
 	})
-	if _, err := alerted.Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser"); !errors.Is(err, ErrDecisionAuditUnavailable) {
+	if got, err := alerted.Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser"); got.evaluator.state != nil || !errors.Is(err, ErrDecisionAuditUnavailable) {
 		t.Fatal("an audit that only alerted admitted discovery", err)
+	}
+}
+
+// failingReader fails every read, standing in for unavailable entropy.
+type failingReader struct{}
+
+func (failingReader) Read([]byte) (int, error) { return 0, errors.New("entropy unavailable") }
+
+// Admission refuses, without evaluating, when no attempt identifier can be
+// drawn. Not parallel: it replaces the process-wide crypto/rand reader.
+func TestSSODiscoveryAdmitRefusesWithoutEntropy(t *testing.T) {
+	tenant, err := identity.NewCommandID()
+	if err != nil {
+		t.Fatal(err)
+	}
+	owner := ssoDiscoveryOwner(t, nil)
+	original := rand.Reader
+	t.Cleanup(func() { rand.Reader = original })
+	rand.Reader = failingReader{}
+	permit, err := owner.Admit(context.Background(), identity.TenantID(tenant), "192.0.2.17", "browser")
+	if permit.evaluator.state != nil || !errors.Is(err, identity.ErrCommandIDEntropy) {
+		t.Fatal("admission proceeded without entropy", err)
 	}
 }

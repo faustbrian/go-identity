@@ -116,3 +116,20 @@ func TestSignupCaptchaEvaluationRefusals(t *testing.T) {
 		t.Fatal("cancelled context evaluated", err)
 	}
 }
+
+// Authentication custody prepares only a result whose captured audit
+// committed: a genuine allowance stripped of its audit delivery is refused.
+func TestAuthenticationCustodyRefusesAResultWithoutACommittedAudit(t *testing.T) {
+	custody, request, result, _, _, _, _ := authenticationCustodyFixture(t)
+	if _, err := custody.Prepare(context.Background(), result, request.Context, request.Subject); err != nil {
+		t.Fatal("fixture: the audited allowance was refused", err)
+	}
+	stripped := result
+	provenance := *result.provenance
+	provenance.audit = DecisionDelivery{}
+	stripped.provenance = &provenance
+	admission, err := custody.Prepare(context.Background(), stripped, request.Context, request.Subject)
+	if admission.owner != nil || !errors.Is(err, ErrInvalidAuthenticationAdmission) {
+		t.Fatal("a result without a committed audit was prepared", err)
+	}
+}

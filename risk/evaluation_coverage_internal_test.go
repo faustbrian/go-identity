@@ -21,6 +21,14 @@ func jumpingClock(base time.Time, reads int, jump time.Duration) func() time.Tim
 	}
 }
 
+// retained reports the counter outcome a result kept, or -1 for none.
+func retained(r EvaluateResult) int {
+	if r.counter == nil {
+		return -1
+	}
+	return int(r.counter.Outcome)
+}
+
 func committedCounterStore() CounterStore {
 	return counterStoreFunc(func(_ context.Context, c CounterCommand) (CounterResult, error) {
 		return NewCounterResult(c, CounterCommitted, snapshotFor(c, 1))
@@ -48,11 +56,11 @@ func TestEvaluatorRefusesSubjectAndAttributionItCannotHonour(t *testing.T) {
 		t.Fatal(err)
 	}
 	counted := EvaluateRequest{Context: testContext(), Phase: NonIssuing, Subject: counterSubject()}
-	if got, err := e.Evaluate(context.Background(), counted); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidCounterCommand) {
+	if got, err := e.Evaluate(context.Background(), counted); got.Decision != (Decision{}) || retained(got) != -1 || !errors.Is(err, ErrInvalidCounterCommand) {
 		t.Fatal("a counted subject was evaluated without counters", err)
 	}
 	attributed := EvaluateRequest{Context: testContext(), Phase: NonIssuing, Attribution: &DecisionAttribution{}}
-	if got, err := e.Evaluate(context.Background(), attributed); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidContext) {
+	if got, err := e.Evaluate(context.Background(), attributed); got.Decision != (Decision{}) || retained(got) != -1 || !errors.Is(err, ErrInvalidContext) {
 		t.Fatal("attribution was evaluated without a decision audit", err)
 	}
 }
@@ -61,30 +69,37 @@ func TestEvaluatorRefusesSubjectAndAttributionItCannotHonour(t *testing.T) {
 // decision audit is prepared, after a counter mutation before credentials or
 // before return, after the independent factor, and before the decision.
 func TestEvaluatorRechecksTheDeadlineAfterEachStage(t *testing.T) {
+	// A deadline after a counter mutation keeps its committed outcome; every
+	// other stage retains none.
 	rows := []struct {
-		name  string
-		build func(*testing.T, *time.Time) (EvaluatorConfig, EvaluateRequest, int)
+		name    string
+		counter int
+		build   func(*testing.T, *time.Time) (EvaluatorConfig, EvaluateRequest, int)
 	}{
-		{"after decision audit", func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
+		{"after decision audit", -1, func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
 			cfg := auditedConfig(t, now, decisionSink(func(_ context.Context, r audit.Record) (audit.AppendResult, error) {
 				return audit.AppendResult{RecordID: r.ID(), Status: audit.AppendAccepted}, nil
 			}))
 			return cfg, auditRequest(t), 1
 		}},
-		{"after counter before credentials", func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
+		{"after counter before credentials", int(CounterCommitted), func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
+			// Read 1 starts; read 2 follows the counter, before any source.
 			return countedConfig(t, now, committedCounterStore()), countedRequest("identity.password.signin"), 1
 		}},
-		{"after counter before return", func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
-			return countedConfig(t, now, committedCounterStore()), countedRequest("identity.profile.get"), 1
+		{"after counter before return", int(CounterCommitted), func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
+			// Read 1 starts and each source reads once; the next read follows
+			// the counter, which runs after the sources for a read.
+			cfg := countedConfig(t, now, committedCounterStore())
+			return cfg, countedRequest("identity.profile.get"), 1 + len(cfg.Sources)
 		}},
-		{"after independent factor", func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
+		{"after independent factor", -1, func(t *testing.T, now *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
 			cfg := evaluatorConfig(t)
 			cfg.IndependentFactor = func(context.Context, Context) (bool, error) { return true, nil }
 			c := testContext()
 			c.Operation = "identity.profile.get"
 			return cfg, EvaluateRequest{Context: c, Phase: NonIssuing}, 1
 		}},
-		{"before the decision", func(t *testing.T, _ *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
+		{"before the decision", -1, func(t *testing.T, _ *time.Time) (EvaluatorConfig, EvaluateRequest, int) {
 			return evaluatorConfig(t), EvaluateRequest{Context: testContext(), Phase: NonIssuing}, -1
 		}},
 	}
@@ -101,8 +116,8 @@ func TestEvaluatorRechecksTheDeadlineAfterEachStage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := e.Evaluate(context.Background(), request); got.Decision != (Decision{}) || !errors.Is(err, context.DeadlineExceeded) {
-				t.Fatal("the stage did not re-check the deadline", err)
+			if got, err := e.Evaluate(context.Background(), request); got.Decision != (Decision{}) || retained(got) != row.counter || !errors.Is(err, context.DeadlineExceeded) {
+				t.Fatal("the stage did not re-check the deadline", retained(got), err)
 			}
 		})
 	}
@@ -111,23 +126,26 @@ func TestEvaluatorRechecksTheDeadlineAfterEachStage(t *testing.T) {
 // Cancellation during a counter mutation, the independent factor or a source
 // read is returned as the caller's cause, never as a decision.
 func TestEvaluatorReturnsCancellationFromEachStage(t *testing.T) {
+	// A counter cancelled mid-mutation keeps an unknown outcome; every other
+	// stage retains none.
 	rows := []struct {
-		name  string
-		build func(*testing.T, *time.Time, context.CancelFunc) (EvaluatorConfig, EvaluateRequest)
+		name    string
+		counter int
+		build   func(*testing.T, *time.Time, context.CancelFunc) (EvaluatorConfig, EvaluateRequest)
 	}{
-		{"counter before credentials", func(t *testing.T, now *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
+		{"counter before credentials", int(CounterUnknown), func(t *testing.T, now *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
 			return countedConfig(t, now, counterStoreFunc(func(ctx context.Context, c CounterCommand) (CounterResult, error) {
 				cancel()
 				return CounterResult{}, ctx.Err()
 			})), countedRequest("identity.password.signin")
 		}},
-		{"counter before return", func(t *testing.T, now *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
+		{"counter before return", int(CounterUnknown), func(t *testing.T, now *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
 			return countedConfig(t, now, counterStoreFunc(func(ctx context.Context, c CounterCommand) (CounterResult, error) {
 				cancel()
 				return CounterResult{}, ctx.Err()
 			})), countedRequest("identity.profile.get")
 		}},
-		{"independent factor", func(t *testing.T, _ *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
+		{"independent factor", -1, func(t *testing.T, _ *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
 			cfg := evaluatorConfig(t)
 			cfg.IndependentFactor = func(context.Context, Context) (bool, error) {
 				cancel()
@@ -137,7 +155,7 @@ func TestEvaluatorReturnsCancellationFromEachStage(t *testing.T) {
 			c.Operation = "identity.profile.get"
 			return cfg, EvaluateRequest{Context: c, Phase: NonIssuing}
 		}},
-		{"first source", func(t *testing.T, _ *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
+		{"first source", -1, func(t *testing.T, _ *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
 			cfg := evaluatorConfig(t)
 			read := cfg.Sources[0].Read
 			cfg.Sources[0].Read = func(ctx context.Context, c Context) (Signal, error) {
@@ -147,7 +165,7 @@ func TestEvaluatorReturnsCancellationFromEachStage(t *testing.T) {
 			}
 			return cfg, EvaluateRequest{Context: testContext(), Phase: NonIssuing}
 		}},
-		{"last source", func(t *testing.T, _ *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
+		{"last source", -1, func(t *testing.T, _ *time.Time, cancel context.CancelFunc) (EvaluatorConfig, EvaluateRequest) {
 			cfg := evaluatorConfig(t)
 			last := len(cfg.Sources) - 1
 			read := cfg.Sources[last].Read
@@ -169,8 +187,8 @@ func TestEvaluatorReturnsCancellationFromEachStage(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := e.Evaluate(ctx, request); got.Decision != (Decision{}) || !errors.Is(err, context.Canceled) {
-				t.Fatal("cancellation was not the returned cause", err)
+			if got, err := e.Evaluate(ctx, request); got.Decision != (Decision{}) || retained(got) != row.counter || !errors.Is(err, context.Canceled) {
+				t.Fatal("cancellation was not the returned cause", retained(got), err)
 			}
 		})
 	}
@@ -179,6 +197,7 @@ func TestEvaluatorReturnsCancellationFromEachStage(t *testing.T) {
 // A counter whose clock passes the command's evidence lifetime between
 // preparing and mutating refuses the mutation, before credentials and before
 // return alike.
+// The refused mutation leaves an empty counter evaluation, with no outcome.
 func TestEvaluatorReturnsARefusedCounterMutation(t *testing.T) {
 	for _, action := range []Action{"identity.password.signin", "identity.profile.get"} {
 		t.Run(string(action), func(t *testing.T) {
@@ -197,7 +216,7 @@ func TestEvaluatorReturnsARefusedCounterMutation(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got, err := e.Evaluate(context.Background(), countedRequest(action)); got.Decision != (Decision{}) || !errors.Is(err, ErrInvalidCounterCommand) {
+			if got, err := e.Evaluate(context.Background(), countedRequest(action)); got.Decision != (Decision{}) || retained(got) != 0 || !errors.Is(err, ErrInvalidCounterCommand) {
 				t.Fatal("a mutation past the evidence lifetime was evaluated", err)
 			}
 		})
@@ -221,7 +240,7 @@ func TestEvaluatorPreflightReturnsCancellation(t *testing.T) {
 	}
 	c := testContext()
 	c.Operation = ssoDiscoveryAction
-	if got, err := e.Evaluate(ctx, EvaluateRequest{Context: c, Phase: NonIssuing}); got.Decision != (Decision{}) || !errors.Is(err, context.Canceled) {
+	if got, err := e.Evaluate(ctx, EvaluateRequest{Context: c, Phase: NonIssuing}); got.Decision != (Decision{}) || retained(got) != -1 || !errors.Is(err, context.Canceled) {
 		t.Fatal("a cancelled preflight assessment was decided", err)
 	}
 }
