@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- The MFA factors privacy export profiles read OTP and security-key
+  factors only where their storage is installed. Before, a database
+  without that storage (a TOTP-only graph, for one) refused every export
+  request, because the fragment is captured in the admission Work. A
+  reference to a method whose storage is absent still fails closed.
+
 - `NewMFAFactorsPrivacyExportContributor` and
   `NewMFAFactorsDevicesPrivacyExportContributor` select an identity/mfa
   privacy export profile that exports every retained TOTP and OTP factor

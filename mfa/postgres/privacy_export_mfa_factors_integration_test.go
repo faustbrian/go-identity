@@ -58,7 +58,7 @@ func TestPrivacyMFAFactorsExportProjectionPostgres(t *testing.T) {
 	}
 	project := func(name string) []map[string]string {
 		t.Helper()
-		rows, err := f.pool.Raw().Query(f.ctx, privacyMFAFactorsExportProjectionSQL, "tenant-a", "user-a", int32(privacyTOTPExportMaximumRows+1))
+		rows, err := f.pool.Raw().Query(f.ctx, privacyMFAFactorsExportProjection(true, true), "tenant-a", "user-a", int32(privacyTOTPExportMaximumRows+1))
 		if err != nil {
 			t.Fatal(name, err)
 		}
@@ -128,5 +128,64 @@ func TestPrivacyMFAFactorsExportProjectionPostgres(t *testing.T) {
 	}
 	if got := kinds(project("removed")); len(got) != 2 || got["totp"] != "" || got["otp"] != "" {
 		t.Fatal("a removed key's bare reference was exported or refused", got)
+	}
+}
+
+// On a database holding only TOTP and factor-reference storage, the
+// projection over every method's table cannot run, so export admission
+// failed; the storage probe reports neither OTP nor security-key storage and
+// the projection over installed storage exports the account's TOTP factor.
+func TestPrivacyMFAFactorsExportTOTPOnlyStoragePostgres(t *testing.T) {
+	base := RecoveryMigrationSource{Base: TOTPFactorMigrationSource{Base: ContinuationMigrationSource{Base: MigrationSource{Version: 1}, Version: 2}, Version: 3}, Version: 4}
+	f := newSSOOIDCJITFactorMigrationFixture(t, FactorReferenceMigrationSource{Base: base, Version: 13})
+	for _, sql := range []string{
+		`INSERT INTO identity.users(tenant_id,user_id,status,version) VALUES('tenant-a','totp-only','active',1)`,
+		`INSERT INTO identity.identity_command_id_claims(command_id,tenant_id,purpose,fingerprint,fingerprint_key_version,safe_fields)
+ SELECT decode(md5('totp-only-'||k),'hex'),'tenant-a',p,decode(repeat('01',32),'hex'),1,decode('01','hex') FROM (VALUES('signup','identity.password.signup'),('totp','identity.mfa.enable')) v(k,p)`,
+		`INSERT INTO identity.commands(command_id,tenant_id,purpose)
+ SELECT decode(md5('totp-only-'||k),'hex'),'tenant-a',p FROM (VALUES('signup','identity.password.signup'),('totp','identity.mfa.enable')) v(k,p)`,
+		`INSERT INTO identity_mfa.factor_authorities(tenant_id,user_id,version,active_factors,initialized_command_id,initialized_purpose) VALUES('tenant-a','totp-only',3,1,decode(md5('totp-only-signup'),'hex'),'identity.password.signup')`,
+		`INSERT INTO identity_mfa.totp_factors(tenant_id,user_id,factor_id,state,enrollment_version,row_version,algorithm,digits,period_seconds,skew_steps,issuer,encrypted_secret,created_command_id,created_purpose,created_at,enrollment_expires_at,confirmed_at)
+ VALUES('tenant-a','totp-only',translate(rtrim(encode(decode(md5('totp-only-totp'),'hex'),'base64'),'='),'+/','-_'),2,1,1,'SHA1',6,30,0,'Example',decode('01','hex'),decode(md5('totp-only-totp'),'hex'),'identity.mfa.enable','2026-01-01T00:00:00Z','2026-01-01T00:05:00Z','2026-01-01T00:01:00Z')`,
+	} {
+		if _, err := f.pool.Raw().Exec(f.ctx, sql); err != nil {
+			t.Fatal("seed", err)
+		}
+	}
+	args := []any{"tenant-a", "totp-only", int32(privacyTOTPExportMaximumRows + 1)}
+	if rows, err := f.pool.Raw().Query(f.ctx, privacyMFAFactorsExportProjectionSQL, args...); err == nil {
+		rows.Close()
+		if rows.Err() == nil {
+			t.Fatal("the projection over every method's table ran without their storage")
+		}
+	}
+	var otp, keys bool
+	if err := f.pool.Raw().QueryRow(f.ctx, privacyMFAFactorsExportStorageSQL).Scan(&otp, &keys); err != nil || otp || keys {
+		t.Fatal("the storage probe did not report TOTP-only storage", otp, keys, err)
+	}
+	rows, err := f.pool.Raw().Query(f.ctx, privacyMFAFactorsExportProjection(otp, keys), args...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var selected []privacyMFAFactorsExportRow
+	for rows.Next() {
+		var row privacyMFAFactorsExportRow
+		var created *time.Time
+		if err := rows.Scan(&row.referenceID, &row.referenceMethod, &row.factorID, &row.method, &created, &row.label); err != nil {
+			t.Fatal(err)
+		}
+		if created != nil {
+			row.createdAt = pgtype.Timestamptz{Time: *created, Valid: true}
+		}
+		selected = append(selected, row)
+	}
+	rows.Close()
+	if rows.Err() != nil {
+		t.Fatal(rows.Err())
+	}
+	content, n, err := encodePrivacyMFAFactorsExport(selected, nil)
+	var out []map[string]string
+	if err != nil || n != 1 || json.Unmarshal(content, &out) != nil || len(out) != 1 || out[0]["kind"] != "totp" || out[0]["label"] != "" {
+		t.Fatal("the TOTP-only account's factor was not exported", err, n, string(content))
 	}
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"strings"
 	"time"
 
 	identity "github.com/faustbrian/go-identity"
@@ -28,8 +29,8 @@ var _ kernel.PrivacyExportStagedContributor = mfaFactorsPrivacyExportContributor
 //
 // Use only for a native cohort whose relevant writers have always selected
 // lifecycle-position tracking. The native factor, factor-reference,
-// recovery, OTP factor and security-key factor histories must be installed;
-// labels are read where their columns exist and are empty elsewhere. A
+// recovery histories must be installed; OTP and security-key factors are
+// read where their storage exists, and labels where their columns exist. A
 // reference without its native row (other than a removed security key), a
 // native row without its reference, duplicate IDs and more than 100 rows
 // fail closed. Only known complete absence is not-applicable.
@@ -106,7 +107,15 @@ func (p mfaFactorsPrivacyExportContributor) CapturePrivacyExportFragment(ctx con
 	if err != nil {
 		return zero, err
 	}
-	rows, err := w.Query(ctx, p, privacyMFAFactorsExportProjectionSQL, string(tenant), string(subject), int32(privacyTOTPExportMaximumRows+1))
+	installed, err := w.Query(ctx, p, privacyMFAFactorsExportStorageSQL)
+	if err != nil {
+		return zero, err
+	}
+	otp, keys, err := readPrivacyMFAFactorsExportStorage(installed)
+	if err != nil {
+		return zero, err
+	}
+	rows, err := w.Query(ctx, p, privacyMFAFactorsExportProjection(otp, keys), string(tenant), string(subject), int32(privacyTOTPExportMaximumRows+1))
 	if err != nil {
 		return zero, err
 	}
@@ -143,6 +152,51 @@ func (p mfaFactorsPrivacyExportContributor) CapturePrivacyExportFragment(ctx con
 	return result, nil
 }
 
+// privacyMFAFactorsExportStorageSQL reports which optional factor storage
+// the database holds. A method whose storage is absent has no rows; a
+// reference to it is then unmatched and fails.
+const privacyMFAFactorsExportStorageSQL = `SELECT pg_catalog.to_regclass('identity_mfa.otp_factors') IS NOT NULL,
+ pg_catalog.to_regclass('identity_mfa.security_key_enrollments') IS NOT NULL AND pg_catalog.to_regclass('identity_mfa.security_key_factors') IS NOT NULL`
+
+func readPrivacyMFAFactorsExportStorage(rows *kernel.WorkRows) (otp, keys bool, err error) {
+	defer rows.Close()
+	if !rows.Next() {
+		if err := rows.Err(); err != nil {
+			return false, false, err
+		}
+		return false, false, identity.UnavailableError{}
+	}
+	if err := rows.Scan(&otp, &keys); err != nil {
+		return false, false, err
+	}
+	if rows.Next() {
+		return false, false, identity.UnavailableError{}
+	}
+	return otp, keys, rows.Err()
+}
+
+// privacyMFAFactorsExportProjection selects the projection over the
+// installed storage, leaving an absent method's partition empty.
+func privacyMFAFactorsExportProjection(otp, keys bool) string {
+	sql := privacyMFAFactorsExportProjectionSQL
+	if !otp {
+		sql = strings.Replace(sql, privacyMFAFactorsExportOTPSQL, privacyMFAFactorsExportEmptySQL, 1)
+	}
+	if !keys {
+		sql = strings.Replace(sql, privacyMFAFactorsExportKeysSQL, privacyMFAFactorsExportEmptySQL, 1)
+	}
+	return sql
+}
+
+const privacyMFAFactorsExportEmptySQL = `SELECT NULL::text,NULL::text,NULL::timestamptz,NULL::text WHERE false`
+
+const privacyMFAFactorsExportOTPSQL = `SELECT o.factor_id,'otp'::text,o.created_at,COALESCE(to_jsonb(o)->>'label','') FROM identity_mfa.otp_factors o
+ WHERE o.tenant_id=$1 AND o.user_id=$2 ORDER BY o.factor_id LIMIT $3::integer`
+
+const privacyMFAFactorsExportKeysSQL = `SELECT e.factor_id,'security-key'::text,e.created_at,COALESCE(to_jsonb(f)->>'label','') FROM identity_mfa.security_key_enrollments e
+ LEFT JOIN identity_mfa.security_key_factors f ON f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id
+ WHERE e.tenant_id=$1 AND e.user_id=$2 ORDER BY e.factor_id LIMIT $3::integer`
+
 // Each native partition and the references are bounded before joining, and
 // the FULL JOIN keeps a native row without its reference and a reference
 // without its native row, so neither can silently disappear. No state,
@@ -157,12 +211,9 @@ const privacyMFAFactorsExportProjectionSQL = `WITH refs AS (
  SELECT t.factor_id,'totp'::text AS method,t.created_at,COALESCE(to_jsonb(t)->>'label','') AS label FROM identity_mfa.totp_factors t
  WHERE t.tenant_id=$1 AND t.user_id=$2 ORDER BY t.factor_id LIMIT $3::integer
 ), otp AS (
- SELECT o.factor_id,'otp'::text,o.created_at,COALESCE(to_jsonb(o)->>'label','') FROM identity_mfa.otp_factors o
- WHERE o.tenant_id=$1 AND o.user_id=$2 ORDER BY o.factor_id LIMIT $3::integer
+ ` + privacyMFAFactorsExportOTPSQL + `
 ), keys AS (
- SELECT e.factor_id,'security-key'::text,e.created_at,COALESCE(to_jsonb(f)->>'label','') FROM identity_mfa.security_key_enrollments e
- LEFT JOIN identity_mfa.security_key_factors f ON f.tenant_id=e.tenant_id AND f.factor_id=e.factor_id
- WHERE e.tenant_id=$1 AND e.user_id=$2 ORDER BY e.factor_id LIMIT $3::integer
+ ` + privacyMFAFactorsExportKeysSQL + `
 ), native AS (
  SELECT * FROM totp UNION ALL SELECT * FROM otp UNION ALL SELECT * FROM keys
 )

@@ -1,6 +1,7 @@
 package mfapostgres
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -65,5 +66,19 @@ func TestPrivacyMFAFactorsExportProjectsEveryMethodWithLabels(t *testing.T) {
 	}
 	if NewMFAFactorsPrivacyExportContributor().Descriptor() != NewTOTPPrivacyExportContributor().Descriptor() || NewMFAFactorsDevicesPrivacyExportContributor().Descriptor() != NewMFADevicesPrivacyExportContributor().Descriptor() {
 		t.Fatal("the factors profiles do not share the MFA export contract")
+	}
+}
+
+// The projection reads only installed factor storage: an absent OTP or
+// security-key table leaves that method's partition empty.
+func TestPrivacyMFAFactorsExportReadsInstalledStorage(t *testing.T) {
+	for _, c := range []struct{ otp, keys bool }{{true, true}, {true, false}, {false, true}, {false, false}} {
+		q := privacyMFAFactorsExportProjection(c.otp, c.keys)
+		if strings.Contains(q, "identity_mfa.otp_factors") != c.otp || strings.Contains(q, "identity_mfa.security_key_enrollments") != c.keys || strings.Contains(q, "identity_mfa.security_key_factors") != c.keys {
+			t.Fatal("the projection reads storage the database lacks or skips storage it holds", c)
+		}
+		if !strings.Contains(q, "identity_mfa.totp_factors") || !strings.Contains(q, "FULL JOIN native") {
+			t.Fatal("the projection lost its TOTP partition or reference join", c)
+		}
 	}
 }
