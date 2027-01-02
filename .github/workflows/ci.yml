@@ -143,6 +143,13 @@ jobs:
         run: |
           (cd impersonation && go test -run='^$' -fuzz='^FuzzReasonAndScope$' -fuzztime=3s -timeout=60s .)
           (cd oauth/onetap && go test -run='^$' -fuzz='^FuzzCSRF$' -fuzztime=3s -timeout=60s .)
+          (cd http && go test -run='^$' -fuzz='^FuzzCookieBearerBoundedAtomicCustody$' -fuzztime=3s -timeout=60s .)
+          (cd http && go test -run='^$' -fuzz='^FuzzAuxiliaryCookieBearerBoundedCustody$' -fuzztime=3s -timeout=60s .)
+          (cd http && go test -run='^$' -fuzz='^FuzzDecodeCSRFChannels$' -fuzztime=3s -timeout=60s .)
+          (cd http && go test -run='^$' -fuzz='^FuzzHeaderCustody$' -fuzztime=3s -timeout=60s .)
+          (cd http/session && go test -run='^$' -fuzz='^FuzzAdminSessionListCursor$' -fuzztime=3s -timeout=60s .)
+          (cd http/scim && go test -run='^$' -fuzz='^FuzzManagedReadListCursor$' -fuzztime=3s -timeout=60s .)
+          (cd http/organization && go test -run='^$' -fuzz='^FuzzMFAPasswordSelfListCursor$' -fuzztime=3s -timeout=60s .)
       # check.sh builds tools/cmd/gosecpkg for its gosec step, the coverage
       # job builds tools/cmd/covmerge and the step below builds
       # tools/cmd/redactguard, and the mutation job builds tools/cmd/mutgate;
