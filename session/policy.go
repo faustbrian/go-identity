@@ -159,4 +159,10 @@ func (p RememberPolicy) Evaluate(now, issuedAt, lastActivity, authenticatedAt ti
 	return Lifetime{AbsoluteExpiresAt: abs, ExpiresAt: expires, RefreshDue: !now.Before(lastActivity.Add(p.refresh)), Fresh: now.Before(authenticatedAt.Add(p.fresh))}, nil
 }
 
-func validTime(t time.Time) bool { return !t.IsZero() && t.Year() >= 1 && t.Year() <= 9999 }
+// validTime checks the UTC year: times leave this package as UTC cookie
+// dates and JSON, which have no five-digit or negative year, so a value
+// inside 1 through 9999 only in its own zone is invalid.
+func validTime(t time.Time) bool {
+	u := t.UTC()
+	return !t.IsZero() && u.Year() >= 1 && u.Year() <= 9999
+}

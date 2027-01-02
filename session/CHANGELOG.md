@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Times are valid only when their UTC year falls within 1 through 9999.
+  A time inside that range only in its own zone, such as
+  9999-12-31T23:00-05:00, is refused with `ErrInvalidTime` instead of
+  reaching a cookie as a five-digit-year `Expires` date or JSON that
+  cannot encode. Session, trusted-device and front-channel cookie
+  attributes are covered.
+
 - A password/MFA session completed with OTP or a security key, like TOTP,
   may carry a selected organization. Recovery-code completions still may
   not.
