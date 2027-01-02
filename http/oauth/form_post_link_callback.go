@@ -30,7 +30,7 @@ const (
 func formPostLinkResultSet(result oauth.EncryptedIdentityResult) (string, bool) {
 	value := string(result)
 	raw, err := base64.RawURLEncoding.Strict().DecodeString(value)
-	valid := err == nil && len(raw) > 0 && len(formPostLinkResultCookie)+1+len(value) <= 3800
+	valid := err == nil && len(raw) > 0 && len(value) <= oauth.MaxFormPostLinkResultBytes && len(formPostLinkResultCookie)+1+len(value) <= 3800
 	clear(raw)
 	if !valid {
 		return "", false

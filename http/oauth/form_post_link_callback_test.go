@@ -136,8 +136,8 @@ func TestFormPostLinkCallbackRefusesWithoutSpendingTheCorrelation(t *testing.T) 
 		{"transaction lookup unavailable", func(o *formPostLinkOwner) { o.transactionErr = identity.UnavailableError{} }, http.StatusServiceUnavailable, 0},
 		{"correlation refused", func(o *formPostLinkOwner) { o.sourceErr = identity.ForbiddenError{} }, http.StatusForbidden, 0},
 		{"second POST refused", func(o *formPostLinkOwner) { o.sealErr = identity.ForbiddenError{} }, http.StatusForbidden, 1},
-		{"result too large for the cookie", func(o *formPostLinkOwner) {
-			o.sealed = oauth.EncryptedIdentityResult(base64.RawURLEncoding.EncodeToString(make([]byte, 2900)))
+		{"result one byte over the bound", func(o *formPostLinkOwner) {
+			o.sealed = oauth.EncryptedIdentityResult(strings.Repeat("A", oauth.MaxFormPostLinkResultBytes+1))
 		}, http.StatusServiceUnavailable, 1},
 		{"result not canonical", func(o *formPostLinkOwner) { o.sealed = "not base64url!" }, http.StatusServiceUnavailable, 1},
 	} {
@@ -316,5 +316,15 @@ func TestFormPostLinkRoutesRefuseMismatchedConfiguration(t *testing.T) {
 	query.FormPostLink = link
 	if _, err := oauthhttp.NewCallbackHandler(query); err == nil {
 		t.Fatal("a query callback accepted a form_post link owner")
+	}
+}
+
+func TestFormPostLinkCallbackDeliversAResultAtTheBound(t *testing.T) {
+	config, _, link := formPostLinkFixture(t)
+	link.sealed = oauth.EncryptedIdentityResult(strings.Repeat("A", oauth.MaxFormPostLinkResultBytes))
+	w := serveFormPost(t, config, formPostRequest(t, formPostSuccess(), nil))
+	set, _, _ := linkResultCookie(w)
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(set, "__Secure-identity_oauth_link_result="+string(link.sealed)+";") {
+		t.Fatal("a result at the bound was not delivered", w.Code)
 	}
 }
