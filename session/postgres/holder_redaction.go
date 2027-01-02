@@ -155,3 +155,16 @@ func (storedRecord) Format(s fmt.State, _ rune) {
 func (storedRecord) LogValue() slog.Value {
 	return slog.StringValue("postgres.storedRecord(redacted)")
 }
+
+func (mfaRecoveryDispositionRow) Format(s fmt.State, _ rune) {
+	_, _ = io.WriteString(s, "postgres.mfaRecoveryDispositionRow(redacted)")
+}
+func (mfaRecoveryDispositionRow) LogValue() slog.Value {
+	return slog.StringValue("postgres.mfaRecoveryDispositionRow(redacted)")
+}
+func (mfaRecoveryDispositionRow) MarshalJSON() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}
+func (mfaRecoveryDispositionRow) MarshalText() ([]byte, error) {
+	return nil, session.ErrSecretSerialization
+}

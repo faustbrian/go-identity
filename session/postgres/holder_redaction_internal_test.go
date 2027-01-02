@@ -32,6 +32,7 @@ func TestHoldersRedactEveryOutput(t *testing.T) {
 		{sessionSnapshotCandidate{}, "postgres.sessionSnapshotCandidate(redacted)"},
 		{adminRevokeAllParticipant{}, "postgres.adminRevokeAllParticipant(redacted)"},
 		{activeSessionRequest{}, "postgres.activeSessionRequest(redacted)"},
+		{mfaRecoveryDispositionRow{}, "postgres.mfaRecoveryDispositionRow(redacted)"},
 	} {
 		t.Run(tc.want, func(t *testing.T) {
 			t.Parallel()
