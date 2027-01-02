@@ -20,7 +20,7 @@ func TestSigninMalformedBodyEndedMidDecodeIsUnavailable(t *testing.T) {
 	// The body read finishes uncancelled, so DecodeJSON refuses the
 	// malformed body with its own error; the request then ends before that
 	// error is classified, which must answer unavailable, not invalid.
-	otphttp.OverrideSigninDecodedStep(t, cancel)
+	otphttp.OverrideDecodedStep(t, cancel)
 	got, _, _ := serveSignin(t, c, r)
 	if got != (signinOutcome{503, "unavailable", "none", false}) || owner.attempts != 0 {
 		t.Fatal("a request ended after decoding a malformed body was not unavailable", got)
@@ -47,5 +47,24 @@ func TestSigninRefusesACommitWithoutASession(t *testing.T) {
 	got, out, _ := serveSignin(t, c, request(body))
 	if got.status != 503 || got.code != "unavailable" || got.signedIn || out.SessionID != "" || native.attempts != 1 {
 		t.Fatal("a committed sign-in without a session was admitted", got)
+	}
+}
+
+func TestSendMalformedBodyEndedMidDecodeIsUnavailable(t *testing.T) {
+	c, owner, r := sendFixture(t)
+	ctx, cancel := context.WithCancel(r.Context())
+	t.Cleanup(cancel)
+	r = withSendBody(r.WithContext(ctx), `{"flowID":`)
+	// DecodeJSON refuses the malformed body with its own error; the request
+	// then ends before that error is classified, which must answer
+	// unavailable with unknown custody, not invalid.
+	otphttp.OverrideDecodedStep(t, cancel)
+	h, err := otphttp.NewEmailSigninSendHandler(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, out, _ := serveSend(t, h, r)
+	if status != 503 || out.Error != "unavailable" || out.CommitOutcome != "none" || out.CommandID != "" || out.Accepted || owner.calls != 0 {
+		t.Fatal("a send ended after decoding a malformed body was not unavailable", status, out)
 	}
 }

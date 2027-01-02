@@ -293,6 +293,7 @@ func newSigninSendHandlerSelected(c EmailSigninSendConfig, middleware []identity
 				return s, identityhttp.ErrInvalidInput
 			}
 			input, err := identityhttp.DecodeJSON[map[string]json.RawMessage](decoder, r)
+			decodedStep()
 			if err != nil {
 				if r.Context().Err() != nil || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
 					return s, identityhttp.ErrUnavailable
