@@ -211,3 +211,39 @@ func TestCaptchaSiteDisableRecoveryClassifiesEveryRow(t *testing.T) {
 		}
 	}
 }
+
+// A CAPTCHA reservation is never negative proof for the counter or phone
+// evidence the same command selected: absent CAPTCHA evidence with any
+// retained, unknown or failed later role is never noncommit.
+func TestFirstRetainedRecoveryNeverProvesNoncommitOverRetainedEvidence(t *testing.T) {
+	failed := errors.New("synthetic")
+	step := func(status identitypostgres.RecoveryStatus, err error) recoveryStep {
+		return func() (identitypostgres.RecoveryStatus, error) { return status, err }
+	}
+	unread := func() (identitypostgres.RecoveryStatus, error) {
+		t.Fatal("a later role was read after an earlier one decided")
+		return identitypostgres.RecoveryUnknown, nil
+	}
+	absent := step(identitypostgres.RecoveryNotCommitted, nil)
+	for name, tc := range map[string]struct {
+		steps  []recoveryStep
+		status identitypostgres.RecoveryStatus
+		err    error
+	}{
+		"captcha only absent":          {[]recoveryStep{absent, nil, nil}, identitypostgres.RecoveryNotCommitted, nil},
+		"every role absent":            {[]recoveryStep{absent, absent, absent}, identitypostgres.RecoveryNotCommitted, nil},
+		"retained counter":             {[]recoveryStep{absent, step(identitypostgres.RecoveryCommitted, nil), unread}, identitypostgres.RecoveryCommitted, nil},
+		"unknown counter":              {[]recoveryStep{absent, step(identitypostgres.RecoveryUnknown, nil), unread}, identitypostgres.RecoveryUnknown, nil},
+		"failed counter":               {[]recoveryStep{absent, step(identitypostgres.RecoveryNotCommitted, failed), unread}, identitypostgres.RecoveryNotCommitted, failed},
+		"retained phone evidence":      {[]recoveryStep{absent, nil, step(identitypostgres.RecoveryCommitted, nil)}, identitypostgres.RecoveryCommitted, nil},
+		"retained phone after counter": {[]recoveryStep{absent, absent, step(identitypostgres.RecoveryCommitted, nil)}, identitypostgres.RecoveryCommitted, nil},
+		"unknown phone evidence":       {[]recoveryStep{absent, absent, step(identitypostgres.RecoveryUnknown, nil)}, identitypostgres.RecoveryUnknown, nil},
+		"retained captcha decides":     {[]recoveryStep{step(identitypostgres.RecoveryCommitted, nil), unread, unread}, identitypostgres.RecoveryCommitted, nil},
+		"failed captcha decides":       {[]recoveryStep{step(identitypostgres.RecoveryNotCommitted, failed), unread, unread}, identitypostgres.RecoveryNotCommitted, failed},
+	} {
+		status, err := firstRetainedRecovery(tc.steps...)
+		if status != tc.status || !errors.Is(err, tc.err) || (tc.err == nil) != (err == nil) {
+			t.Fatal("selected roles recovered the wrong outcome", name, status, err)
+		}
+	}
+}

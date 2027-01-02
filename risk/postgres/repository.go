@@ -403,6 +403,25 @@ func (r *Repository) recoveryUsable(ctx context.Context) bool {
 	return ctx != nil && r != nil && r.schema != ""
 }
 
+// recoveryStep recovers one selected role this repository owns; nil marks a
+// role the command did not select.
+type recoveryStep func() (identitypostgres.RecoveryStatus, error)
+
+// firstRetainedRecovery proves noncommit only when every selected role proves
+// it. The first role with an error, retained evidence or an unknown result
+// decides, and later roles are not read.
+func firstRetainedRecovery(steps ...recoveryStep) (identitypostgres.RecoveryStatus, error) {
+	for _, step := range steps {
+		if step == nil {
+			continue
+		}
+		if status, err := step(); err != nil || status != identitypostgres.RecoveryNotCommitted {
+			return status, err
+		}
+	}
+	return identitypostgres.RecoveryNotCommitted, nil
+}
+
 // RecoverParticipant supplies only this native participant's historical effect
 // evidence under the coordinator's locked recovery invocation. An exact row is
 // positive evidence, never a reconstructed successful receipt. Absence is
@@ -419,22 +438,16 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 		return unknown()
 	}
 	if b, e := w.CaptchaBinding(r); e == nil {
-		status, err := r.recoverCaptchaUse(ctx, w, b)
-		if err != nil || status != identitypostgres.RecoveryNotCommitted {
-			return status, err
-		}
 		// One registered owner can cover multiple selected roles. A CAPTCHA
 		// reservation is never negative proof for its counter or phone evidence.
+		steps := []recoveryStep{func() (identitypostgres.RecoveryStatus, error) { return r.recoverCaptchaUse(ctx, w, b) }, nil, nil}
 		if counter, e := w.CommandCounterBinding(r); e == nil {
-			status, err = r.recoverCommandCounter(ctx, w, counter)
-			if err != nil || status != identitypostgres.RecoveryNotCommitted {
-				return status, err
-			}
+			steps[1] = func() (identitypostgres.RecoveryStatus, error) { return r.recoverCommandCounter(ctx, w, counter) }
 		}
 		if _, e := w.RiskBinding(r); e == nil {
-			return r.recoverRiskEvidence(ctx, w)
+			steps[2] = func() (identitypostgres.RecoveryStatus, error) { return r.recoverRiskEvidence(ctx, w) }
 		}
-		return identitypostgres.RecoveryNotCommitted, nil
+		return firstRetainedRecovery(steps...)
 	}
 	if b, e := w.CommandCounterBinding(r); e == nil {
 		return r.recoverCommandCounter(ctx, w, b)
