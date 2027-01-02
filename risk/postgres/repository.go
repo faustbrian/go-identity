@@ -397,6 +397,12 @@ func (r *Repository) ApplyFeature(ctx context.Context, w identitypostgres.Work, 
 	return identity.FeatureReceipt{Operation: issueOperationFor(string(b.UserID)), AfterVersion: 1}, nil
 }
 
+// recoveryUsable refuses recovery without a live context or a constructed
+// repository, before any recovery evidence is read.
+func (r *Repository) recoveryUsable(ctx context.Context) bool {
+	return ctx != nil && r != nil && r.schema != ""
+}
+
 // RecoverParticipant supplies only this native participant's historical effect
 // evidence under the coordinator's locked recovery invocation. An exact row is
 // positive evidence, never a reconstructed successful receipt. Absence is
@@ -409,7 +415,7 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 	unknown := func() (identitypostgres.RecoveryStatus, error) {
 		return identitypostgres.RecoveryUnknown, risk.ErrEvidenceUnavailable
 	}
-	if ctx == nil || r == nil || r.schema == "" {
+	if !r.recoveryUsable(ctx) {
 		return unknown()
 	}
 	if b, e := w.CaptchaBinding(r); e == nil {
@@ -455,16 +461,15 @@ func (r *Repository) RecoverParticipant(ctx context.Context, w identitypostgres.
 		return unknown()
 	}
 	defer rows.Close()
-	if !rows.Next() {
-		if rows.Err() != nil {
-			return unknown()
-		}
-		return identitypostgres.RecoveryNotCommitted, nil
-	}
 	var recordID, userID, purpose string
 	var stored []byte
-	if rows.Scan(&recordID, &userID, &purpose, &stored) != nil || rows.Next() || rows.Err() != nil {
+	switch singleRecoveryRow(rows, &recordID, &userID, &purpose, &stored) {
+	case recoveryRowAbsent:
+		return identitypostgres.RecoveryNotCommitted, nil
+	case recoveryRowUnknown:
 		return unknown()
+	case recoveryRowOne:
+		// One retained row: the matcher below decides.
 	}
 	if !issuedEvidenceMatches(b, recordID, userID, purpose, stored) {
 		return unknown()

@@ -2,10 +2,13 @@ package postgres
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"testing"
 
 	identity "github.com/faustbrian/go-identity"
 	identitypostgres "github.com/faustbrian/go-identity/postgres"
+	"github.com/faustbrian/go-identity/risk"
 )
 
 func recoveryMatchBinding() identity.CommandBinding {
@@ -76,6 +79,135 @@ func TestIssuedEvidenceMatchesRefusesEveryForeignRow(t *testing.T) {
 	} {
 		if matches {
 			t.Fatal("foreign issued evidence matched", name)
+		}
+	}
+}
+
+type fakeRecoveryRows struct {
+	rows    int
+	scanErr error
+	err     error
+	read    int
+}
+
+func (f *fakeRecoveryRows) Next() bool {
+	if f.read == f.rows {
+		return false
+	}
+	f.read++
+	return true
+}
+
+func (f *fakeRecoveryRows) Scan(dest ...any) error {
+	if f.scanErr != nil {
+		return f.scanErr
+	}
+	*dest[0].(*string) = "scanned"
+	return nil
+}
+
+func (f *fakeRecoveryRows) Err() error { return f.err }
+
+// Only a clean empty result is absence, and only one scanned row is evidence:
+// every failure or extra row stays unknown, never noncommit.
+func TestSingleRecoveryRowClassifiesEveryResult(t *testing.T) {
+	failed := errors.New("synthetic")
+	for name, tc := range map[string]struct {
+		rows fakeRecoveryRows
+		want recoveryRow
+	}{
+		"absent":            {fakeRecoveryRows{}, recoveryRowAbsent},
+		"absent read error": {fakeRecoveryRows{err: failed}, recoveryRowUnknown},
+		"one":               {fakeRecoveryRows{rows: 1}, recoveryRowOne},
+		"scan error":        {fakeRecoveryRows{rows: 1, scanErr: failed}, recoveryRowUnknown},
+		"second row":        {fakeRecoveryRows{rows: 2}, recoveryRowUnknown},
+		"trailing error":    {fakeRecoveryRows{rows: 1, err: failed}, recoveryRowUnknown},
+	} {
+		var dest string
+		rows := tc.rows
+		if got := singleRecoveryRow(&rows, &dest); got != tc.want {
+			t.Fatal("single recovery row misclassified", name, got)
+		}
+		if tc.want == recoveryRowOne && dest != "scanned" {
+			t.Fatal("the row was not scanned into its destination", name)
+		}
+	}
+}
+
+func TestOwnsLockoutRecoveryRefusesEveryForeignFeature(t *testing.T) {
+	owner, err := NewRepository(lockoutMutationConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	own := identitypostgres.FeatureRegistration{Contributor: owner.Descriptor(), Operation: LockoutOperation(risk.StartLockout)}
+	ending := own
+	ending.Operation = LockoutOperation(risk.EndLockout)
+	if !owner.ownsLockoutRecovery(own) || !owner.ownsLockoutRecovery(ending) {
+		t.Fatal("the owner's own lockout recovery was refused")
+	}
+	foreign := own
+	foreign.Contributor = identitypostgres.ContributorDescriptor{}
+	other := own
+	other.Operation = issueOperationFor("subject")
+	unconfigured := *owner
+	unconfigured.lockoutMutation = nil
+	for name, owns := range map[string]bool{
+		"foreign contributor": owner.ownsLockoutRecovery(foreign),
+		"other operation":     owner.ownsLockoutRecovery(other),
+		"no lockout mutation": unconfigured.ownsLockoutRecovery(own),
+	} {
+		if owns {
+			t.Fatal("a foreign lockout recovery was owned", name)
+		}
+	}
+}
+
+func TestRepositoryRecoveryUsableRefusesUnconstructed(t *testing.T) {
+	owner, err := NewRepository(lockoutMutationConfig(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !owner.recoveryUsable(context.Background()) {
+		t.Fatal("a constructed repository refused recovery")
+	}
+	var absent *Repository
+	for name, usable := range map[string]bool{
+		//glippy:ignore nil-context -- this row proves a nil context is refused.
+		"nil context":    owner.recoveryUsable(nil),
+		"nil repository": absent.recoveryUsable(context.Background()),
+		"empty schema":   (&Repository{}).recoveryUsable(context.Background()),
+	} {
+		if usable {
+			t.Fatal("an unusable recovery was admitted", name)
+		}
+	}
+}
+
+func TestCaptchaSiteDisableRecoveryClassifiesEveryRow(t *testing.T) {
+	command, event := bytes.Repeat([]byte{1}, 16), bytes.Repeat([]byte{2}, 16)
+	other := bytes.Repeat([]byte{3}, 16)
+	for name, tc := range map[string]struct {
+		revision         string
+		enabled          bool
+		stored, storedEv []byte
+		orig, origEv     []byte
+		want             identitypostgres.RecoveryStatus
+	}{
+		"untouched":               {"1", true, nil, nil, command, event, identitypostgres.RecoveryNotCommitted},
+		"first disabled":          {"1", false, nil, nil, command, event, identitypostgres.RecoveryUnknown},
+		"first with command":      {"1", true, command, nil, command, event, identitypostgres.RecoveryUnknown},
+		"first with event":        {"1", true, nil, event, command, event, identitypostgres.RecoveryUnknown},
+		"second revision enabled": {"2", true, nil, nil, command, event, identitypostgres.RecoveryUnknown},
+		"original disable":        {"2", false, command, event, command, event, identitypostgres.RecoveryCommitted},
+		"second still enabled":    {"2", true, command, event, command, event, identitypostgres.RecoveryUnknown},
+		"third revision":          {"3", false, command, event, command, event, identitypostgres.RecoveryUnknown},
+		"other command":           {"2", false, other, event, command, event, identitypostgres.RecoveryUnknown},
+		"other event":             {"2", false, command, other, command, event, identitypostgres.RecoveryUnknown},
+		"undecodable command":     {"2", false, nil, event, nil, event, identitypostgres.RecoveryUnknown},
+		"undecodable event":       {"2", false, command, nil, command, nil, identitypostgres.RecoveryUnknown},
+	} {
+		if got := captchaSiteDisableRecovery(tc.revision, tc.enabled, tc.stored, tc.storedEv, tc.orig, tc.origEv); got != tc.want {
+			t.Fatal("captcha site disable recovery misclassified", name, got)
 		}
 	}
 }

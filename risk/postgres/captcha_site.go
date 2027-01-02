@@ -272,22 +272,31 @@ func (a *CaptchaSiteAuthority) RecoverParticipant(ctx context.Context, w kernel.
 	var revision string
 	var enabled bool
 	var command, event []byte
-	matched := rows.Next() && rows.Scan(&revision, &enabled, &command, &event) == nil
-	if rows.Next() || rows.Err() != nil {
-		matched = false
-	}
-	if !matched {
+	// The site row always exists for a bound authority, so its absence is as
+	// unknown as a failed read.
+	if singleRecoveryRow(rows, &revision, &enabled, &command, &event) != recoveryRowOne {
 		return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
-	}
-	if revision == "1" && enabled && len(command) == 0 && len(event) == 0 {
-		return kernel.RecoveryNotCommitted, nil
 	}
 	raw, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
 	eid, _ := base64.RawURLEncoding.DecodeString(string(life.CanonicalEventID))
-	if revision == "2" && !enabled && bytes.Equal(command, raw) && bytes.Equal(event, eid) {
-		return kernel.RecoveryCommitted, nil
+	status := captchaSiteDisableRecovery(revision, enabled, command, event, raw, eid)
+	if status == kernel.RecoveryUnknown {
+		return status, risk.ErrEvidenceUnavailable
 	}
-	return kernel.RecoveryUnknown, risk.ErrEvidenceUnavailable
+	return status, nil
+}
+
+// captchaSiteDisableRecovery classifies the retained site row for one disable
+// command. Only the untouched first revision proves noncommit, and only the
+// second revision disabled by exactly this command and event proves commit.
+func captchaSiteDisableRecovery(revision string, enabled bool, command, event, original, originalEvent []byte) kernel.RecoveryStatus {
+	if revision == "1" && enabled && len(command) == 0 && len(event) == 0 {
+		return kernel.RecoveryNotCommitted
+	}
+	if revision == "2" && !enabled && len(original) != 0 && bytes.Equal(command, original) && len(originalEvent) != 0 && bytes.Equal(event, originalEvent) {
+		return kernel.RecoveryCommitted
+	}
+	return kernel.RecoveryUnknown
 }
 
 func (a *CaptchaSiteAuthority) requireEnabled(ctx context.Context, w siteQueryWork, tenant, provider, site, profile, version string) error {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/faustbrian/go-audit"
+	"github.com/faustbrian/go-authorization/v3"
 	authority "github.com/faustbrian/go-authorization/v3/postgres"
 	"github.com/faustbrian/go-clock"
 	identity "github.com/faustbrian/go-identity"
@@ -211,6 +212,63 @@ func testNativeLockoutTransitions(t *testing.T, ctx context.Context, pool *datab
 	if err = pool.Raw().QueryRow(ctx, `SELECT (SELECT count(*) FROM risk_store.lockout_transitions WHERE tenant_id=$1),(SELECT count(*) FROM public.risk_audit WHERE command_id IN ($2,$3)),(SELECT count(*) FROM public.risk_outbox WHERE command_id IN ($2,$3))`, string(b.TenantID), string(b.CommandID), string(end.CommandID)).Scan(&transitions, &audits, &events); err != nil || transitions != 2 || audits != 2 || events != 2 {
 		t.Fatal("native effects missing/duplicated", err, transitions, audits, events)
 	}
+	// Participant recovery runs only for a reservation whose lease expired
+	// without a journal terminal; the retained transition row is then this
+	// owner's evidence. Absence proves noncommit. A retained row, the exact
+	// original or one bound to another binding or version, never does: the
+	// reservation stays in progress, so no retry can apply the start twice.
+	t.Run("expired-pending-recovery-reads-retained-transition", func(t *testing.T) {
+		template, _ := base64.RawURLEncoding.DecodeString(string(b.CommandID))
+		for _, mode := range []string{"absent", "original", "foreign-digest", "foreign-version"} {
+			t.Run(mode, func(t *testing.T) {
+				pb, pc, pp := prepare(risk.StartLockout, 0, "")
+				if _, result, err := coord.ReserveCommand(ctx, pb, pc, pp); err != nil || result.Outcome != identity.CommitOutcomeInProgress {
+					t.Fatal("pending reservation", err)
+				}
+				raw, _ := base64.RawURLEncoding.DecodeString(string(pb.CommandID))
+				if mode != "absent" {
+					digest := bindingDigest(pb)
+					before, after := 0, 1
+					if mode == "foreign-digest" {
+						other := pb
+						other.PolicyVersion++
+						digest = bindingDigest(other)
+					}
+					if mode == "foreign-version" {
+						before, after = 1, 2
+					}
+					if _, err := pool.Raw().Exec(ctx, `INSERT INTO risk_store.lockout_transitions SELECT $1,tenant_id,command_operation,$2,$3,intent_digest,signing_version,authority_version,$4,$5,operation,counter_id,policy_version,started_at,expires_at,ended_at FROM risk_store.lockout_transitions WHERE command_id=$6`, raw, pb.RecordID, digest[:], before, after, template); err != nil {
+						t.Fatal("retained transition", err)
+					}
+					// The same transaction's audit and lifecycle effects are retained
+					// with it, so only the transition row can decide.
+					if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.risk_audit(event_id,command_id,record) SELECT event_id||'-'||$3,$1,record FROM public.risk_audit WHERE command_id=$2`, string(pb.CommandID), string(b.CommandID), mode); err != nil {
+						t.Fatal("retained audit", err)
+					}
+					if _, err := pool.Raw().Exec(ctx, `INSERT INTO public.risk_outbox(event_id,command_id,event_type,subject_id,subject_type) SELECT event_id||'-'||$3,$1,event_type,subject_id,subject_type FROM public.risk_outbox WHERE command_id=$2`, string(pb.CommandID), string(b.CommandID), mode); err != nil {
+						t.Fatal("retained lifecycle", err)
+					}
+				}
+				if _, err := pool.Raw().Exec(ctx, `UPDATE identity.commands SET lease_until=clock_timestamp()-interval '1 second' WHERE command_id=$1`, raw); err != nil {
+					t.Fatal(err)
+				}
+				q := identity.RecoveryQuery{CommandID: pb.CommandID, TenantID: pb.TenantID, UserID: pb.UserID, ActorID: pb.ActorID, ActorKind: pb.ActorKind, OperationID: pb.OperationID, RecordID: pb.RecordID}
+				caller := authorization.DecisionContext{PolicyRevision: 9, CorrelationID: pb.CorrelationID, Request: authorization.Request{Tenant: authorization.TenantID(pb.TenantID), Action: authorization.Action(pb.OperationID), Subject: authorization.Subject{ID: authorization.SubjectID(pb.ActorID), Kind: pb.ActorKind}, Resource: authorization.Resource{Type: "identity.user", ID: authorization.ResourceID(pb.UserID)}}}
+				result, err := coord.RecoverFeatureCommand(ctx, q, caller)
+				want := identity.CommitOutcomeInProgress
+				if mode == "absent" {
+					want = identity.CommitOutcomeNotCommitted
+				}
+				if result.Outcome != want || !errors.As(err, new(identity.UnavailableError)) {
+					t.Fatal("retained transition recovered the wrong outcome", mode, result.Outcome, err)
+				}
+				var transitions int
+				if err := pool.Raw().QueryRow(ctx, `SELECT count(*) FROM risk_store.lockout_transitions WHERE command_id=$1`, raw).Scan(&transitions); err != nil || transitions != boolCount(mode != "absent") {
+					t.Fatal("recovery changed the retained transition", err, transitions)
+				}
+			})
+		}
+	})
 	t.Run("owned-workflow-original-result", func(t *testing.T) {
 		q := lockoutInput(t, risk.StartLockout, 2)
 		q.Binding.RecordID = b.RecordID

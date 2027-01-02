@@ -22,3 +22,35 @@ func revisionRecoveryScope(ctx context.Context, scopeErr error, bound func() boo
 	return ctx != nil && scopeErr == nil && bound() && reg == want &&
 		life.BeforeVersion == before && life.AfterVersion == before+1
 }
+
+// recoveryRows is the part of a recovery query result the single-row reader
+// uses.
+type recoveryRows interface {
+	Next() bool
+	Scan(dest ...any) error
+	Err() error
+}
+
+type recoveryRow int
+
+const (
+	recoveryRowUnknown recoveryRow = iota
+	recoveryRowAbsent
+	recoveryRowOne
+)
+
+// singleRecoveryRow reads retained recovery evidence keyed by one command.
+// Only a clean empty result is absence; a failed read, a failed scan or a
+// second row is unknown, never noncommit.
+func singleRecoveryRow(rows recoveryRows, dest ...any) recoveryRow {
+	if !rows.Next() {
+		if rows.Err() != nil {
+			return recoveryRowUnknown
+		}
+		return recoveryRowAbsent
+	}
+	if rows.Scan(dest...) != nil || rows.Next() || rows.Err() != nil {
+		return recoveryRowUnknown
+	}
+	return recoveryRowOne
+}

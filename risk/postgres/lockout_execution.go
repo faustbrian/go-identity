@@ -212,7 +212,7 @@ func (r *Repository) recoverLockout(ctx context.Context, w identitypostgres.Reco
 	unknown := func() (identitypostgres.RecoveryStatus, error) {
 		return identitypostgres.RecoveryUnknown, identity.UnavailableError{}
 	}
-	if r.lockoutMutation == nil || f.Contributor != r.Descriptor() || !isLockoutOperation(f.Operation) {
+	if !r.ownsLockoutRecovery(f) {
 		return unknown()
 	}
 	raw, ok := recoveryCommandID(b.CommandID)
@@ -224,21 +224,27 @@ func (r *Repository) recoverLockout(ctx context.Context, w identitypostgres.Reco
 		return unknown()
 	}
 	defer rows.Close()
-	if !rows.Next() {
-		if rows.Err() != nil {
-			return unknown()
-		}
-		return identitypostgres.RecoveryNotCommitted, nil
-	}
 	var id, op, before, after string
 	var digest []byte
-	if rows.Scan(&id, &op, &digest, &before, &after) != nil || rows.Next() || rows.Err() != nil {
+	switch singleRecoveryRow(rows, &id, &op, &digest, &before, &after) {
+	case recoveryRowAbsent:
+		return identitypostgres.RecoveryNotCommitted, nil
+	case recoveryRowUnknown:
 		return unknown()
+	case recoveryRowOne:
+		// One retained row: the matcher below decides.
 	}
 	if !lockoutTransitionMatches(b, l, id, op, before, after, digest) {
 		return unknown()
 	}
 	return identitypostgres.RecoveryCommitted, nil
+}
+
+// ownsLockoutRecovery refuses a recovery that is not this repository's own
+// lockout command: lockout mutation must be configured, the feature must name
+// this contributor and the operation must be a lockout start or end.
+func (r *Repository) ownsLockoutRecovery(f identitypostgres.FeatureRegistration) bool {
+	return r.lockoutMutation != nil && f.Contributor == r.Descriptor() && isLockoutOperation(f.Operation)
 }
 
 // lockoutTransitionMatches is the security refusal over one retained lockout
