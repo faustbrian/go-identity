@@ -69,6 +69,38 @@ type CurrentAddressChangeResult struct {
 	RetryAfter  time.Duration
 }
 
+// validCurrentAddressReceipt applies the owner receipt rules that
+// email.VerificationSendResult.Validate applies to the other request
+// operations: a known outcome, a parseable command that a commit carries, a
+// bounded retry only while in progress, and a candidate for a committed
+// request stage.
+func validCurrentAddressReceipt(r CurrentAddressChangeResult, confirm bool) bool {
+	switch r.Outcome {
+	case identity.CommitOutcomeNotCommitted, identity.CommitOutcomeCommitted, identity.CommitOutcomeUnknown, identity.CommitOutcomeConflict, identity.CommitOutcomeInProgress:
+	case identity.CommitOutcomeInvalid:
+		return false
+	default:
+		return false
+	}
+	if r.CommandID != "" {
+		if _, err := identity.ParseCommandID(string(r.CommandID)); err != nil {
+			return false
+		}
+	}
+	if r.Outcome == identity.CommitOutcomeCommitted && r.CommandID == "" {
+		return false
+	}
+	if r.RetryAfter < 0 || r.RetryAfter > time.Minute || r.Outcome != identity.CommitOutcomeInProgress && r.RetryAfter != 0 {
+		return false
+	}
+	if r.Outcome == identity.CommitOutcomeCommitted && !confirm {
+		if _, err := identity.ParseIdentifierID(string(r.CandidateID)); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
 // CurrentAddressRequestConfig selects the cookie-authenticated keyed
 // old-address-confirmed change profile at POST /v1/email/change-request. It is
 // an alternative to FeatureConfig.ChangeRequest, which notifies the old address
@@ -289,15 +321,18 @@ func newCurrentAddressHandler(c CurrentAddressRequestConfig, m []identityhttp.Mi
 			} else {
 				result, err = c.Service.CurrentAddressChangeRequest(r.Context(), asRequest(s))
 			}
-			if result.CommandID != "" {
-				if _, e := identity.ParseCommandID(string(result.CommandID)); e == nil {
-					out.CommandID = result.CommandID
-				}
-			}
-			if result.Outcome != identity.CommitOutcomeInvalid {
+			// Only a well-formed receipt is tied to this request: a malformed
+			// one reports neither its claimed outcome nor its command.
+			valid := validCurrentAddressReceipt(result, s.confirm)
+			if valid {
+				out.CommandID = result.CommandID
 				out.CommitOutcome = outcome(result.Outcome)
 			}
 			if r.Context().Err() != nil {
+				reject(w, r, identityhttp.ErrUnavailable)
+				return
+			}
+			if !valid && result.Outcome != identity.CommitOutcomeInvalid {
 				reject(w, r, identityhttp.ErrUnavailable)
 				return
 			}

@@ -310,12 +310,10 @@ func newRequestHandler(c RequestConfig, m []identityhttp.MiddlewareDescriptor, c
 			} else {
 				result, err = c.Verification.VerificationSend(r.Context(), asSend(s))
 			}
-			if result.CommandID != "" {
-				if _, e := identity.ParseCommandID(string(result.CommandID)); e == nil {
-					out.CommandID = result.CommandID
-				}
-			}
-			if result.Outcome != identity.CommitOutcomeInvalid {
+			// Only a receipt that validates is tied to this request: an
+			// invalid one reports neither its claimed outcome nor its command.
+			if result.Validate() == nil {
+				out.CommandID = result.CommandID
 				out.CommitOutcome = outcome(result.Outcome)
 			}
 			if r.Context().Err() != nil {

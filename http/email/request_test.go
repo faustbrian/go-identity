@@ -223,7 +223,7 @@ func btoi(b bool) int {
 
 func TestEmailRequestHTTPConservesOriginalOutcome(t *testing.T) {
 	for _, change := range []bool{false, true} {
-		for _, kind := range []string{"queued", "unknown", "committed-error", "denied", "pending", "panic"} {
+		for _, kind := range []string{"queued", "unknown", "committed-error", "denied", "pending", "panic", "malformed-commit"} {
 			t.Run(string(rune('0'+btoi(change)))+kind, func(t *testing.T) {
 				cfg, owner, r := emailRequestFixture(t, change)
 				original := owner.result
@@ -251,6 +251,10 @@ func TestEmailRequestHTTPConservesOriginalOutcome(t *testing.T) {
 						out.RetryAfter = time.Second
 					case "panic":
 						panic("private Requested@example.test")
+					case "malformed-commit":
+						// A committed receipt without its queued delivery
+						// fails validation and cannot be tied to the request.
+						out.DeliveryState = 0
 					}
 					return out, nil
 				}
@@ -263,7 +267,7 @@ func TestEmailRequestHTTPConservesOriginalOutcome(t *testing.T) {
 				case "pending":
 					want = 409
 					observation = "in_progress"
-				case "panic":
+				case "panic", "malformed-commit":
 					want = 503
 					observation = "unknown"
 				}
@@ -288,6 +292,9 @@ func TestEmailRequestHTTPConservesOriginalOutcome(t *testing.T) {
 				}
 				if w.Code != want || owner.calls != 1 || owner.sources != 1 || out.CommitOutcome != observation || out.Queued != (kind == "queued") || len(w.Result().Cookies()) != 0 || strings.Contains(w.Body.String(), "example.test") || strings.Contains(w.Body.String(), "original-user") {
 					t.Fatal("request outcome/custody changed", w.Code, out.CommitOutcome)
+				}
+				if kind == "malformed-commit" && out.CommandID != "" {
+					t.Fatal("a malformed receipt echoed its command", out.CommandID)
 				}
 			})
 		}

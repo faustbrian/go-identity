@@ -23,17 +23,25 @@ type currentAddressOwner struct {
 	requests      []emailhttp.CurrentAddressChangeRequest
 	confirmations []emailhttp.CurrentAddressChangeConfirmation
 	err           error
+	// receipt, when set, replaces the committed receipt of either stage.
+	receipt func(emailhttp.CurrentAddressChangeResult) emailhttp.CurrentAddressChangeResult
 }
 
 func (s *currentAddressOwner) CurrentAddressChangeRequest(_ context.Context, r emailhttp.CurrentAddressChangeRequest) (emailhttp.CurrentAddressChangeResult, error) {
 	s.requests = append(s.requests, r)
 	id, _ := identity.NewCommandID()
-	return emailhttp.CurrentAddressChangeResult{CommandID: id, Outcome: identity.CommitOutcomeCommitted, CandidateID: "AAAAAAAAAAAAAAAAAAAAAg"}, s.err
+	return s.edit(emailhttp.CurrentAddressChangeResult{CommandID: id, Outcome: identity.CommitOutcomeCommitted, CandidateID: "AAAAAAAAAAAAAAAAAAAAAg"}), s.err
+}
+func (s *currentAddressOwner) edit(r emailhttp.CurrentAddressChangeResult) emailhttp.CurrentAddressChangeResult {
+	if s.receipt != nil {
+		return s.receipt(r)
+	}
+	return r
 }
 func (s *currentAddressOwner) CurrentAddressChangeConfirm(_ context.Context, r emailhttp.CurrentAddressChangeConfirmation) (emailhttp.CurrentAddressChangeResult, error) {
 	s.confirmations = append(s.confirmations, r)
 	id, _ := identity.NewCommandID()
-	return emailhttp.CurrentAddressChangeResult{CommandID: id, Outcome: identity.CommitOutcomeCommitted}, s.err
+	return s.edit(emailhttp.CurrentAddressChangeResult{CommandID: id, Outcome: identity.CommitOutcomeCommitted}), s.err
 }
 
 func currentAddressFixture(t *testing.T, body string) (emailhttp.CurrentAddressRequestConfig, *currentAddressOwner, *http.Request) {
@@ -147,5 +155,52 @@ func TestCurrentAddressHTTPSelection(t *testing.T) {
 	h, doc, err := identityhttp.NewDocumentedHandler(t.Context(), identityhttp.DocumentConfig{Title: "Email", Version: "1"}, identityhttp.FeatureServices{Features: []identityhttp.Feature{feature}})
 	if err != nil || h == nil || !strings.Contains(string(doc.JSON()), "proofRequired") || !strings.Contains(string(doc.JSON()), "/v1/email/change-request") {
 		t.Fatal("selected current-address route/wire absent", err)
+	}
+}
+
+// A malformed owner receipt cannot be tied to the request: the browser is
+// told neither its claimed outcome nor its command, only an unknown outage.
+// A well-formed in-progress receipt still reports its own outcome.
+func TestCurrentAddressHTTPMalformedReceiptIsUnknown(t *testing.T) {
+	continuation := `{"proofID":"AAAAAAAAAAAAAAAAAAAAAQ","token":"` + currentAddressToken(t) + `","candidateID":"AAAAAAAAAAAAAAAAAAAAAg"}`
+	for name, tc := range map[string]struct {
+		body string
+		edit func(*emailhttp.CurrentAddressChangeResult)
+	}{
+		"committed without command":   {edit: func(r *emailhttp.CurrentAddressChangeResult) { r.CommandID = "" }},
+		"unparseable command":         {edit: func(r *emailhttp.CurrentAddressChangeResult) { r.CommandID = "not a command" }},
+		"committed without candidate": {edit: func(r *emailhttp.CurrentAddressChangeResult) { r.CandidateID = "" }},
+		"unknown outcome value":       {edit: func(r *emailhttp.CurrentAddressChangeResult) { r.Outcome = identity.CommitOutcome(99) }},
+		"retry after a commit":        {edit: func(r *emailhttp.CurrentAddressChangeResult) { r.RetryAfter = time.Second }},
+		"unbounded in-progress retry": {edit: func(r *emailhttp.CurrentAddressChangeResult) {
+			r.Outcome, r.RetryAfter = identity.CommitOutcomeInProgress, 2*time.Minute
+		}},
+		"negative in-progress retry": {edit: func(r *emailhttp.CurrentAddressChangeResult) {
+			r.Outcome, r.RetryAfter = identity.CommitOutcomeInProgress, -time.Second
+		}},
+		"continuation without command":    {body: continuation, edit: func(r *emailhttp.CurrentAddressChangeResult) { r.CommandID = "" }},
+		"continuation with a bad command": {body: continuation, edit: func(r *emailhttp.CurrentAddressChangeResult) { r.CommandID = "not a command" }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, owner, r := currentAddressFixture(t, tc.body)
+			owner.receipt = func(r emailhttp.CurrentAddressChangeResult) emailhttp.CurrentAddressChangeResult {
+				tc.edit(&r)
+				return r
+			}
+			status, out := serveCurrentAddress(t, c, r)
+			if status != 503 || out != (emailhttp.RequestResponse{CommitOutcome: "unknown", Error: "unavailable"}) || len(owner.requests)+len(owner.confirmations) != 1 {
+				t.Fatalf("malformed receipt reached the browser: %d %+v", status, out)
+			}
+		})
+	}
+	c, owner, r := currentAddressFixture(t, "")
+	var command identity.CommandID
+	owner.receipt = func(r emailhttp.CurrentAddressChangeResult) emailhttp.CurrentAddressChangeResult {
+		command = r.CommandID
+		return emailhttp.CurrentAddressChangeResult{CommandID: r.CommandID, Outcome: identity.CommitOutcomeInProgress, RetryAfter: time.Second}
+	}
+	status, out := serveCurrentAddress(t, c, r)
+	if status != 409 || out != (emailhttp.RequestResponse{CommandID: command, CommitOutcome: "in_progress", Error: "in_progress"}) || command == "" {
+		t.Fatalf("well-formed in-progress receipt = %d %+v", status, out)
 	}
 }
