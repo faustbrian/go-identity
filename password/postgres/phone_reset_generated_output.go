@@ -97,7 +97,7 @@ func (r *Repository) validatePhoneResetOutput(out phoneResetStoredOutput) error 
 }
 
 func phoneResetOutputTime(t time.Time, microseconds bool) bool {
-	return !t.IsZero() && t.Location() == time.UTC && t.Year() >= 1 && t.Year() <= 9999 && (!microseconds || t.Nanosecond()%1000 == 0)
+	return !t.IsZero() && t.Location() == time.UTC && t.UTC().Year() >= 1 && t.UTC().Year() <= 9999 && (!microseconds || t.Nanosecond()%1000 == 0)
 }
 
 func validatePhoneResetOutputPlans(spec identity.FeatureCommandSpec, r kernel.RiskEvidencePlan, p kernel.OTPAttemptPlan) error {

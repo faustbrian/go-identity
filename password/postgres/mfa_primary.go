@@ -411,7 +411,7 @@ func (a MFAEnableAdmission) Deadline() (time.Time, error) {
 	}
 	until := s.record.Proof.Proof.ExpiresAt
 	for _, bound := range []time.Time{s.record.Proof.Proof.IssuedAt.Add(s.source.config.MaximumAge), b.Authentication.Proof.IssuedAt.Add(s.source.config.PrimaryFreshFor), b.Authentication.Proof.IssuedAt.Add(policy.FreshFor), b.IssuedAt.Add(policy.AbsoluteTTL), b.LastActivityAt.Add(policy.IdleTTL)} {
-		if bound.IsZero() || bound.Year() < 1 || bound.Year() > 9999 {
+		if bound.IsZero() || bound.UTC().Year() < 1 || bound.UTC().Year() > 9999 {
 			return time.Time{}, password.ErrPasswordWork
 		}
 		if bound.Before(until) {

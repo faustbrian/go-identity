@@ -398,7 +398,7 @@ func (a EmailPrimaryAdmission) Deadline() (time.Time, error) {
 	}
 	until := state.record.Proof.Proof.ExpiresAt
 	for _, bound := range []time.Time{state.record.Proof.Proof.IssuedAt.Add(state.source.config.MaximumAge), bindings.IssuedAt.Add(policy.AbsoluteTTL), bindings.LastActivityAt.Add(policy.IdleTTL)} {
-		if bound.IsZero() || bound.Year() < 1 || bound.Year() > 9999 {
+		if bound.IsZero() || bound.UTC().Year() < 1 || bound.UTC().Year() > 9999 {
 			return time.Time{}, password.ErrPasswordWork
 		}
 		if bound.Before(until) {
