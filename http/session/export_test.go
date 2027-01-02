@@ -116,3 +116,8 @@ func TransferredDecode(r *http.Request, network identityhttp.NetworkConfig, targ
 	}, target)(r)
 	return err
 }
+
+// AdminSessionListID reports whether value is an admin session list marker
+// the cursor may carry, so tests check cursors against the handler's own
+// rule instead of a copy of it.
+func AdminSessionListID(value string) bool { return adminSessionListID(value) }
