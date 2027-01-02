@@ -81,7 +81,7 @@ func TestRevisionRecoveryScopeRefusesEveryForeignScope(t *testing.T) {
 		"foreign binding":    func() bool { return revisionRecoveryScope(context.Background(), nil, no, want, want, good, 3) },
 		"other registration": func() bool { return revisionRecoveryScope(context.Background(), nil, yes, other, want, good, 3) },
 		"other before": func() bool {
-			return revisionRecoveryScope(context.Background(), nil, yes, want, want, kernel.LifecyclePlan{BeforeVersion: 2, AfterVersion: 3}, 3)
+			return revisionRecoveryScope(context.Background(), nil, yes, want, want, kernel.LifecyclePlan{BeforeVersion: 2, AfterVersion: 4}, 3)
 		},
 		"other after": func() bool {
 			return revisionRecoveryScope(context.Background(), nil, yes, want, want, kernel.LifecyclePlan{BeforeVersion: 3, AfterVersion: 5}, 3)
