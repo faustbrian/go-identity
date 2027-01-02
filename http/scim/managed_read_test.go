@@ -387,7 +387,7 @@ func FuzzManagedReadListCursor(f *testing.F) {
 	copy(native[1:23], managedConnection)
 	canonical := base64.RawURLEncoding.EncodeToString(native[:])
 	for _, seed := range []string{canonical, canonical[:73], canonical + "A", base64.URLEncoding.EncodeToString(native[:]), base64.StdEncoding.EncodeToString(native[:]),
-		canonical[:73] + "B", strings.Repeat("A", 74), "", "x"} {
+		canonical[:73] + "B", "*" + canonical[1:], strings.Repeat("A", 74), "", "x"} {
 		f.Add(seed, native[:])
 	}
 	f.Add("", make([]byte, 55))
@@ -407,6 +407,17 @@ func FuzzManagedReadListCursor(f *testing.F) {
 				if fx.owner.calls != 1 || fx.owner.list.Cursor != cursor || w.Code != 200 {
 					t.Fatal("a cursor of the native shape did not reach the owner byte-exact", w.Code, cursor)
 				}
+			}
+			if fx.owner.calls != 0 {
+				// Independently of the handler's rule: what reaches the owner
+				// is 74 characters that strictly decode to 55 bytes and encode
+				// back to the same text.
+				data, err := base64.RawURLEncoding.Strict().DecodeString(cursor)
+				if len(cursor) != 74 || err != nil || len(data) != 55 || base64.RawURLEncoding.EncodeToString(data) != cursor {
+					t.Fatal("a cursor outside the native shape reached the owner", cursor)
+				}
+			}
+			if scimhttp.ManagedCursorShape(cursor) {
 				continue
 			}
 			if fx.owner.calls != 0 || w.Code != 400 || len(fx.backend.requests) != 0 {
