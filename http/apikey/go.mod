@@ -7,7 +7,7 @@ require (
 	github.com/faustbrian/go-authorization/v3 v3.0.1-0.20261015052455-a55bbebb1060
 	github.com/faustbrian/go-identity v0.0.0-20261220104252-7c818e63d73d
 	github.com/faustbrian/go-identity/apikey v0.0.0-20261228045123-d55d01ff0775
-	github.com/faustbrian/go-identity/http v0.0.0-20270102094258-60a52340b070
+	github.com/faustbrian/go-identity/http v0.0.0-20270102094809-9168e0d1b6c6
 	github.com/faustbrian/go-identity/session v0.0.0-20261130084439-3630cca0d9e2
 	github.com/faustbrian/go-openapi/v2 v2.0.3-0.20261015044355-77bfaaffc820
 	github.com/faustbrian/go-rate-limit/v2 v2.0.1-0.20261015090634-0ebce3975fe1

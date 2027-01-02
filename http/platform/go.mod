@@ -6,7 +6,7 @@ require (
 	github.com/faustbrian/go-authentication/v3 v3.0.1-0.20261130081348-ffad6255d76c
 	github.com/faustbrian/go-authorization/v5 v5.1.0
 	github.com/faustbrian/go-identity v0.0.0-20261223124605-63c36d4056a2
-	github.com/faustbrian/go-identity/http v0.0.0-20270102094258-60a52340b070
+	github.com/faustbrian/go-identity/http v0.0.0-20270102094809-9168e0d1b6c6
 	github.com/faustbrian/go-identity/session v0.0.0-20261223152205-e922464b67d3
 	go.uber.org/goleak v1.3.0
 )
