@@ -268,6 +268,11 @@ func (FormPostLinkCompleteRequest) MarshalText() ([]byte, error) { return nil, f
 // route one form_post route to signin or link.
 type FormPostLink interface {
 	FormPostLinkTransaction(context.Context, FormPostCallbackRequest) (bool, error)
+	// FormPostLinkCallbackRateSource authenticates the link transaction's
+	// state and correlation, without effect, and returns its provider and
+	// transaction so the transport can charge the unauthenticated cross-site
+	// POST to the provider and transaction budgets before sealing.
+	FormPostLinkCallbackRateSource(context.Context, FormPostCallbackRequest) (CallbackRateContext, error)
 	SealFormPostLinkResult(ctx context.Context, r FormPostCallbackRequest, raw string) (EncryptedIdentityResult, error)
 	CompleteFormPostLink(context.Context, FormPostLinkCompleteRequest) (CallbackResult, error)
 }

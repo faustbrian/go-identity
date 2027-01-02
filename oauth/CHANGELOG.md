@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- `FormPostLink` gains `FormPostLinkCallbackRateSource`, so the transport
+  charges the unauthenticated cross-site form_post link POST to the
+  provider and transaction budgets before sealing, as it does for form_post
+  signin.
+
 - Form_post account linking (v1 requires it for the Apple profile). Add
   `LinkStartResult.FormPostCorrelation`, `FormPostLinkCompleteRequest`,
   `CallbackRequest.ValidateFormPostLink` and the `FormPostLink` interface:
